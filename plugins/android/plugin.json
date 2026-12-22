@@ -1,0 +1,1382 @@
+{
+  "$schema": "https://winc.si/schema/plugin.schema.json",
+  "manifestVersion": 1,
+  "type": "declarative",
+  "license": "MIT",
+  "id": "loshine.android",
+  "name": "%plugin.name%",
+  "version": "0.1.0",
+  "winc": ">=0.3.798",
+  "description": "%plugin.description%",
+  "permissions": [
+    {
+      "kind": "process",
+      "command": "sh"
+    },
+    {
+      "kind": "process",
+      "command": "powershell"
+    },
+    {
+      "kind": "process",
+      "command": "adb"
+    },
+    {
+      "kind": "process",
+      "command": "emulator"
+    },
+    {
+      "kind": "process",
+      "command": "gradle"
+    },
+    {
+      "kind": "process",
+      "command": "gradle.bat"
+    },
+    {
+      "kind": "process",
+      "command": "gradlew"
+    },
+    {
+      "kind": "process",
+      "command": "gradlew.bat"
+    }
+  ],
+  "problemPatterns": {
+    "android": [
+      {
+        "regexp": "^[ew]: file:///?((?:[A-Za-z]:)?/[^:]*?\\.kts?):(\\d+):(\\d+) (.*)$",
+        "file": 1,
+        "line": 2,
+        "column": 3,
+        "message": 4
+      },
+      {
+        "regexp": "^[ew]: ((?:[A-Za-z]:)?[^:\\s][^:]*?\\.kts?): \\((\\d+), (\\d+)\\): (.*)$",
+        "file": 1,
+        "line": 2,
+        "column": 3,
+        "message": 4
+      },
+      {
+        "regexp": "^((?:[A-Za-z]:)?[^:\\s][^:]*?\\.java):(\\d+): (.*)$",
+        "file": 1,
+        "line": 2,
+        "message": 3
+      },
+      {
+        "regexp": "^((?:[A-Za-z]:)?[^:\\s][^:]*?\\.xml):(\\d+)(?::(\\d+))?: (?:error|warning): (.*)$",
+        "file": 1,
+        "line": 2,
+        "column": 3,
+        "message": 4
+      }
+    ]
+  },
+  "contributes": {
+    "settings": [
+      {
+        "key": "module",
+        "title": "%setting.module.title%",
+        "description": "%setting.module.description%",
+        "type": "choice",
+        "discover": {
+          "command": {
+            "command": {
+              "default": "sh",
+              "windows": "powershell"
+            },
+            "shell": false,
+            "args": {
+              "default": [
+                "-c",
+                "for f in */build.gradle.kts */build.gradle; do [ -f \"$f\" ] || continue; d=${f%%/*}; if [ -f \"$d/src/main/AndroidManifest.xml\" ] || grep -q 'com.android' \"$f\" 2>/dev/null; then printf '%s\\t:%s (Android)\\n' \"$d\" \"$d\"; else printf '%s\\t:%s\\n' \"$d\" \"$d\"; fi; done | sort -u",
+                "sh"
+              ],
+              "windows": [
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "Get-ChildItem -Directory | Where-Object { (Test-Path (Join-Path $_.FullName 'build.gradle.kts')) -or (Test-Path (Join-Path $_.FullName 'build.gradle')) } | ForEach-Object { $n = $_.Name; $isA = Test-Path (Join-Path $_.FullName 'src\\main\\AndroidManifest.xml'); if ($isA) { \"$n`t:$n (Android)\" } else { \"$n`t:$n\" } }"
+              ]
+            },
+            "cwd": "${project:root}"
+          }
+        }
+      },
+      {
+        "key": "variant",
+        "title": "%setting.variant.title%",
+        "description": "%setting.variant.description%",
+        "type": "string",
+        "default": "Debug",
+        "placeholder": "%setting.variant.placeholder%"
+      },
+      {
+        "key": "device",
+        "title": "%setting.device.title%",
+        "description": "%setting.device.description%",
+        "type": "choice",
+        "discover": {
+          "command": {
+            "command": {
+              "default": "sh",
+              "windows": "powershell"
+            },
+            "shell": false,
+            "args": {
+              "default": [
+                "-c",
+                "resolve_sdk() {\n  if [ -n \"$1\" ] && [ -d \"$1\" ]; then printf '%s' \"$1\"; return; fi\n  if [ -n \"${ANDROID_HOME:-}\" ] && [ -d \"$ANDROID_HOME\" ]; then printf '%s' \"$ANDROID_HOME\"; return; fi\n  if [ -n \"${ANDROID_SDK_ROOT:-}\" ] && [ -d \"$ANDROID_SDK_ROOT\" ]; then printf '%s' \"$ANDROID_SDK_ROOT\"; return; fi\n  if [ -f local.properties ]; then\n    p=$(sed -n 's/^[[:space:]]*sdk\\.dir[[:space:]]*=[[:space:]]*//p' local.properties | head -n 1 | tr -d '\\r' | sed 's/\\\\:/:/g; s/\\\\\\\\/\\\\/g')\n    if [ -n \"$p\" ] && [ -d \"$p\" ]; then printf '%s' \"$p\"; return; fi\n  fi\n  for d in \"$HOME/Library/Android/sdk\" \"$HOME/Android/Sdk\"; do\n    if [ -d \"$d\" ]; then printf '%s' \"$d\"; return; fi\n  done\n}\nresolve_adb() {\n  sdk=$(resolve_sdk \"$1\")\n  if [ -n \"$sdk\" ] && [ -x \"$sdk/platform-tools/adb\" ]; then printf '%s' \"$sdk/platform-tools/adb\"; return; fi\n  command -v adb 2>/dev/null || true\n}\nresolve_emulator() {\n  sdk=$(resolve_sdk \"$1\")\n  if [ -n \"$sdk\" ] && [ -x \"$sdk/emulator/emulator\" ]; then printf '%s' \"$sdk/emulator/emulator\"; return; fi\n  command -v emulator 2>/dev/null || true\n}\nadb_bin=$(resolve_adb \"$1\")\n[ -n \"$adb_bin\" ] || exit 0\n\"$adb_bin\" devices -l 2>/dev/null | awk 'NR>1 && NF>=2 {\n  serial=$1; state=$2; model=\"\";\n  for (i=3; i<=NF; i++) {\n    if ($i ~ /^model:/) { model=substr($i, 7); gsub(/_/, \" \", model); }\n  }\n  if (model != \"\") printf \"%s\\t%s · %s (%s)\\n\", serial, serial, model, state;\n  else printf \"%s\\t%s (%s)\\n\", serial, serial, state;\n}'\n",
+                "sh",
+                "${setting:sdkPath}"
+              ],
+              "windows": [
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "function Resolve-Sdk([string]$s) {\n  if ($s -and (Test-Path -LiteralPath $s -PathType Container)) { return $s }\n  if ($env:ANDROID_HOME -and (Test-Path -LiteralPath $env:ANDROID_HOME -PathType Container)) { return $env:ANDROID_HOME }\n  if ($env:ANDROID_SDK_ROOT -and (Test-Path -LiteralPath $env:ANDROID_SDK_ROOT -PathType Container)) { return $env:ANDROID_SDK_ROOT }\n  if (Test-Path -LiteralPath 'local.properties' -PathType Leaf) {\n    $line = Get-Content -LiteralPath 'local.properties' | Where-Object { $_ -match '^\\s*sdk\\.dir\\s*=' } | Select-Object -First 1\n    if ($line) {\n      $p = ($line -replace '^\\s*sdk\\.dir\\s*=\\s*', '').Trim() -replace '\\\\:', ':' -replace '\\\\\\\\', '\\'\n      if ($p -and (Test-Path -LiteralPath $p -PathType Container)) { return $p }\n    }\n  }\n  $def = Join-Path $env:LOCALAPPDATA 'Android\\Sdk'\n  if ($def -and (Test-Path -LiteralPath $def -PathType Container)) { return $def }\n  return ''\n}\nfunction Resolve-Adb([string]$s) {\n  $sdk = Resolve-Sdk $s\n  if ($sdk) {\n    $c = Join-Path $sdk 'platform-tools\\adb.exe'\n    if (Test-Path -LiteralPath $c -PathType Leaf) { return $c }\n  }\n  $cmd = Get-Command adb -ErrorAction SilentlyContinue\n  if ($cmd) { return $cmd.Source }\n  return ''\n}\nfunction Resolve-Emulator([string]$s) {\n  $sdk = Resolve-Sdk $s\n  if ($sdk) {\n    $c = Join-Path $sdk 'emulator\\emulator.exe'\n    if (Test-Path -LiteralPath $c -PathType Leaf) { return $c }\n  }\n  $cmd = Get-Command emulator -ErrorAction SilentlyContinue\n  if ($cmd) { return $cmd.Source }\n  return ''\n}\n$adb = Resolve-Adb $env:PLUGIN_SDK\nif (-not $adb) { exit 0 }\n& $adb devices -l 2>$null | Select-Object -Skip 1 | ForEach-Object {\n  $line = $_.Trim()\n  if (-not $line) { return }\n  $parts = $line -split '\\s+'\n  if ($parts.Length -ge 2) {\n    $serial = $parts[0]; $state = $parts[1]; $model = ''\n    foreach ($p in $parts[2..($parts.Length-1)]) {\n      if ($p -like 'model:*') { $model = ($p.Substring(6)) -replace '_', ' ' }\n    }\n    if ($model) { \"$serial`t$serial · $model ($state)\" } else { \"$serial`t$serial ($state)\" }\n  }\n}\n"
+              ]
+            },
+            "env": {
+              "default": {},
+              "windows": {
+                "PLUGIN_SDK": "${setting:sdkPath}"
+              }
+            },
+            "cwd": "${project:root}"
+          }
+        }
+      },
+      {
+        "key": "applicationId",
+        "title": "%setting.applicationId.title%",
+        "description": "%setting.applicationId.description%",
+        "type": "string",
+        "default": "",
+        "placeholder": "%setting.applicationId.placeholder%"
+      },
+      {
+        "key": "sdkPath",
+        "title": "%setting.sdkPath.title%",
+        "description": "%setting.sdkPath.description%",
+        "type": "folder",
+        "default": "",
+        "placeholder": "%setting.sdkPath.placeholder%"
+      },
+      {
+        "key": "useWrapper",
+        "title": "%setting.useWrapper.title%",
+        "description": "%setting.useWrapper.description%",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "offline",
+        "title": "%setting.offline.title%",
+        "description": "%setting.offline.description%",
+        "type": "boolean",
+        "default": false
+      },
+      {
+        "key": "consolePlain",
+        "title": "%setting.consolePlain.title%",
+        "description": "%setting.consolePlain.description%",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "logcatLevel",
+        "title": "%setting.logcatLevel.title%",
+        "description": "%setting.logcatLevel.description%",
+        "type": "choice",
+        "default": "I",
+        "options": [
+          "V",
+          "D",
+          "I",
+          "W",
+          "E",
+          "F"
+        ],
+        "optionLabels": [
+          "%setting.logcatLevel.verbose%",
+          "%setting.logcatLevel.debug%",
+          "%setting.logcatLevel.info%",
+          "%setting.logcatLevel.warn%",
+          "%setting.logcatLevel.error%",
+          "%setting.logcatLevel.fatal%"
+        ]
+      }
+    ],
+    "inputs": [
+      {
+        "key": "apkFile",
+        "title": "%input.apkFile.title%",
+        "description": "%input.apkFile.description%",
+        "type": "file",
+        "extensions": [
+          "apk"
+        ],
+        "required": true
+      },
+      {
+        "key": "avdName",
+        "title": "%input.avdName.title%",
+        "description": "%input.avdName.description%",
+        "type": "choice",
+        "discover": {
+          "command": {
+            "command": {
+              "default": "sh",
+              "windows": "powershell"
+            },
+            "shell": false,
+            "args": {
+              "default": [
+                "-c",
+                "resolve_sdk() {\n  if [ -n \"$1\" ] && [ -d \"$1\" ]; then printf '%s' \"$1\"; return; fi\n  if [ -n \"${ANDROID_HOME:-}\" ] && [ -d \"$ANDROID_HOME\" ]; then printf '%s' \"$ANDROID_HOME\"; return; fi\n  if [ -n \"${ANDROID_SDK_ROOT:-}\" ] && [ -d \"$ANDROID_SDK_ROOT\" ]; then printf '%s' \"$ANDROID_SDK_ROOT\"; return; fi\n  if [ -f local.properties ]; then\n    p=$(sed -n 's/^[[:space:]]*sdk\\.dir[[:space:]]*=[[:space:]]*//p' local.properties | head -n 1 | tr -d '\\r' | sed 's/\\\\:/:/g; s/\\\\\\\\/\\\\/g')\n    if [ -n \"$p\" ] && [ -d \"$p\" ]; then printf '%s' \"$p\"; return; fi\n  fi\n  for d in \"$HOME/Library/Android/sdk\" \"$HOME/Android/Sdk\"; do\n    if [ -d \"$d\" ]; then printf '%s' \"$d\"; return; fi\n  done\n}\nresolve_adb() {\n  sdk=$(resolve_sdk \"$1\")\n  if [ -n \"$sdk\" ] && [ -x \"$sdk/platform-tools/adb\" ]; then printf '%s' \"$sdk/platform-tools/adb\"; return; fi\n  command -v adb 2>/dev/null || true\n}\nresolve_emulator() {\n  sdk=$(resolve_sdk \"$1\")\n  if [ -n \"$sdk\" ] && [ -x \"$sdk/emulator/emulator\" ]; then printf '%s' \"$sdk/emulator/emulator\"; return; fi\n  command -v emulator 2>/dev/null || true\n}\nemu_bin=$(resolve_emulator \"$1\")\n[ -n \"$emu_bin\" ] || exit 0\n\"$emu_bin\" -list-avds 2>/dev/null | awk 'NF { printf \"%s\\t%s\\n\", $0, $0 }'\n",
+                "sh",
+                "${setting:sdkPath}"
+              ],
+              "windows": [
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "function Resolve-Sdk([string]$s) {\n  if ($s -and (Test-Path -LiteralPath $s -PathType Container)) { return $s }\n  if ($env:ANDROID_HOME -and (Test-Path -LiteralPath $env:ANDROID_HOME -PathType Container)) { return $env:ANDROID_HOME }\n  if ($env:ANDROID_SDK_ROOT -and (Test-Path -LiteralPath $env:ANDROID_SDK_ROOT -PathType Container)) { return $env:ANDROID_SDK_ROOT }\n  if (Test-Path -LiteralPath 'local.properties' -PathType Leaf) {\n    $line = Get-Content -LiteralPath 'local.properties' | Where-Object { $_ -match '^\\s*sdk\\.dir\\s*=' } | Select-Object -First 1\n    if ($line) {\n      $p = ($line -replace '^\\s*sdk\\.dir\\s*=\\s*', '').Trim() -replace '\\\\:', ':' -replace '\\\\\\\\', '\\'\n      if ($p -and (Test-Path -LiteralPath $p -PathType Container)) { return $p }\n    }\n  }\n  $def = Join-Path $env:LOCALAPPDATA 'Android\\Sdk'\n  if ($def -and (Test-Path -LiteralPath $def -PathType Container)) { return $def }\n  return ''\n}\nfunction Resolve-Adb([string]$s) {\n  $sdk = Resolve-Sdk $s\n  if ($sdk) {\n    $c = Join-Path $sdk 'platform-tools\\adb.exe'\n    if (Test-Path -LiteralPath $c -PathType Leaf) { return $c }\n  }\n  $cmd = Get-Command adb -ErrorAction SilentlyContinue\n  if ($cmd) { return $cmd.Source }\n  return ''\n}\nfunction Resolve-Emulator([string]$s) {\n  $sdk = Resolve-Sdk $s\n  if ($sdk) {\n    $c = Join-Path $sdk 'emulator\\emulator.exe'\n    if (Test-Path -LiteralPath $c -PathType Leaf) { return $c }\n  }\n  $cmd = Get-Command emulator -ErrorAction SilentlyContinue\n  if ($cmd) { return $cmd.Source }\n  return ''\n}\n$emu = Resolve-Emulator $env:PLUGIN_SDK\nif (-not $emu) { exit 0 }\n& $emu -list-avds 2>$null | Where-Object { $_.Trim() -ne '' } | ForEach-Object { $n = $_.Trim(); \"$n`t$n\" }\n"
+              ]
+            },
+            "env": {
+              "default": {},
+              "windows": {
+                "PLUGIN_SDK": "${setting:sdkPath}"
+              }
+            },
+            "cwd": "${project:root}"
+          }
+        },
+        "required": true
+      },
+      {
+        "key": "logcatTag",
+        "title": "%input.logcatTag.title%",
+        "description": "%input.logcatTag.description%",
+        "type": "text",
+        "required": false,
+        "placeholder": "%input.logcatTag.placeholder%"
+      },
+      {
+        "key": "gradleTasks",
+        "title": "%input.gradleTasks.title%",
+        "description": "%input.gradleTasks.description%",
+        "type": "text",
+        "required": true,
+        "placeholder": "%input.gradleTasks.placeholder%",
+        "pattern": ".*\\S.*",
+        "patternMessage": "%input.gradleTasks.patternMessage%"
+      },
+      {
+        "key": "screenshotFile",
+        "title": "%input.screenshotFile.title%",
+        "description": "%input.screenshotFile.description%",
+        "type": "saveFile",
+        "default": "android-screenshot.png",
+        "required": true
+      }
+    ],
+    "commands": [
+      {
+        "id": "run",
+        "title": "%command.run%",
+        "shell": false,
+        "command": {
+          "default": "sh",
+          "windows": "powershell"
+        },
+        "args": {
+          "default": [
+            "-c",
+            "resolve_sdk() {\n  if [ -n \"$1\" ] && [ -d \"$1\" ]; then printf '%s' \"$1\"; return; fi\n  if [ -n \"${ANDROID_HOME:-}\" ] && [ -d \"$ANDROID_HOME\" ]; then printf '%s' \"$ANDROID_HOME\"; return; fi\n  if [ -n \"${ANDROID_SDK_ROOT:-}\" ] && [ -d \"$ANDROID_SDK_ROOT\" ]; then printf '%s' \"$ANDROID_SDK_ROOT\"; return; fi\n  if [ -f local.properties ]; then\n    p=$(sed -n 's/^[[:space:]]*sdk\\.dir[[:space:]]*=[[:space:]]*//p' local.properties | head -n 1 | tr -d '\\r' | sed 's/\\\\:/:/g; s/\\\\\\\\/\\\\/g')\n    if [ -n \"$p\" ] && [ -d \"$p\" ]; then printf '%s' \"$p\"; return; fi\n  fi\n  for d in \"$HOME/Library/Android/sdk\" \"$HOME/Android/Sdk\"; do\n    if [ -d \"$d\" ]; then printf '%s' \"$d\"; return; fi\n  done\n}\nresolve_adb() {\n  sdk=$(resolve_sdk \"$1\")\n  if [ -n \"$sdk\" ] && [ -x \"$sdk/platform-tools/adb\" ]; then printf '%s' \"$sdk/platform-tools/adb\"; return; fi\n  command -v adb 2>/dev/null || true\n}\nresolve_emulator() {\n  sdk=$(resolve_sdk \"$1\")\n  if [ -n \"$sdk\" ] && [ -x \"$sdk/emulator/emulator\" ]; then printf '%s' \"$sdk/emulator/emulator\"; return; fi\n  command -v emulator 2>/dev/null || true\n}\nresolve_app_id() {\n  if [ -n \"$1\" ]; then printf '%s' \"$1\"; return; fi\n  mod=\"${2:-app}\"\n  mod=$(printf '%s' \"$mod\" | sed 's/^://; s/:/\\//g')\n  for f in \"$mod/build.gradle.kts\" \"$mod/build.gradle\" \"build.gradle.kts\" \"build.gradle\"; do\n    if [ -f \"$f\" ]; then\n      id=$(sed -nE 's/.*applicationId[[:space:]]*[=]?[[:space:]]*[\"'\"'\"']([A-Za-z0-9._-]+)[\"'\"'\"'].*/\\1/p' \"$f\" | head -n 1)\n      if [ -n \"$id\" ]; then printf '%s' \"$id\"; return; fi\n    fi\n  done\n  for f in \"$mod/build.gradle.kts\" \"$mod/build.gradle\"; do\n    if [ -f \"$f\" ]; then\n      id=$(sed -nE 's/.*namespace[[:space:]]*[=]?[[:space:]]*[\"'\"'\"']([A-Za-z0-9._-]+)[\"'\"'\"'].*/\\1/p' \"$f\" | head -n 1)\n      if [ -n \"$id\" ]; then printf '%s' \"$id\"; return; fi\n    fi\n  done\n  for f in \"$mod/src/main/AndroidManifest.xml\" \"src/main/AndroidManifest.xml\"; do\n    if [ -f \"$f\" ]; then\n      id=$(sed -nE 's/.*package[[:space:]]*=[[:space:]]*[\"'\"'\"']([A-Za-z0-9._-]+)[\"'\"'\"'].*/\\1/p' \"$f\" | head -n 1)\n      if [ -n \"$id\" ]; then printf '%s' \"$id\"; return; fi\n    fi\n  done\n}\nrun_gradle() {\n  use_w=$1; offline=$2; plain=$3; shift 3\n  set -- \"$@\"\n  if [ \"$plain\" = true ]; then set -- --console=plain \"$@\"; fi\n  if [ \"$offline\" = true ]; then set -- --offline \"$@\"; fi\n  if [ \"$use_w\" = true ] && [ -f gradlew ]; then\n    if [ -x gradlew ]; then ./gradlew \"$@\"; else sh ./gradlew \"$@\"; fi\n  else\n    gradle \"$@\"\n  fi\n}\nmod=\"${4:-app}\"; mod=\"${mod#:}\"; var=\"${5:-Debug}\"; dev=\"$6\"; app_id=\"$7\"; sdk_opt=\"$8\"\nif [ -n \"$dev\" ]; then export ANDROID_SERIAL=\"$dev\"; fi\nrun_gradle \"$1\" \"$2\" \"$3\" \":$mod:install$var\" || exit $?\npkg=$(resolve_app_id \"$app_id\" \"$mod\")\nif [ -z \"$pkg\" ]; then\n  echo \"Installed APK, but could not infer Application ID. Set 'Application ID' in Android plugin settings to auto-launch.\" >&2\n  exit 0\nfi\nadb_bin=$(resolve_adb \"$sdk_opt\")\nif [ -z \"$adb_bin\" ]; then\n  echo \"adb not found. Configure Android SDK Path or add platform-tools to PATH.\" >&2\n  exit 1\nfi\necho \"Launching $pkg...\"\nif [ -n \"$dev\" ]; then\n  exec \"$adb_bin\" -s \"$dev\" shell monkey -p \"$pkg\" -c android.intent.category.LAUNCHER 1\nelse\n  exec \"$adb_bin\" shell monkey -p \"$pkg\" -c android.intent.category.LAUNCHER 1\nfi\n",
+            "sh",
+            "${setting:useWrapper}",
+            "${setting:offline}",
+            "${setting:consolePlain}",
+            "${setting:module}",
+            "${setting:variant}",
+            "${setting:device}",
+            "${setting:applicationId}",
+            "${setting:sdkPath}"
+          ],
+          "windows": [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "function Resolve-Sdk([string]$s) {\n  if ($s -and (Test-Path -LiteralPath $s -PathType Container)) { return $s }\n  if ($env:ANDROID_HOME -and (Test-Path -LiteralPath $env:ANDROID_HOME -PathType Container)) { return $env:ANDROID_HOME }\n  if ($env:ANDROID_SDK_ROOT -and (Test-Path -LiteralPath $env:ANDROID_SDK_ROOT -PathType Container)) { return $env:ANDROID_SDK_ROOT }\n  if (Test-Path -LiteralPath 'local.properties' -PathType Leaf) {\n    $line = Get-Content -LiteralPath 'local.properties' | Where-Object { $_ -match '^\\s*sdk\\.dir\\s*=' } | Select-Object -First 1\n    if ($line) {\n      $p = ($line -replace '^\\s*sdk\\.dir\\s*=\\s*', '').Trim() -replace '\\\\:', ':' -replace '\\\\\\\\', '\\'\n      if ($p -and (Test-Path -LiteralPath $p -PathType Container)) { return $p }\n    }\n  }\n  $def = Join-Path $env:LOCALAPPDATA 'Android\\Sdk'\n  if ($def -and (Test-Path -LiteralPath $def -PathType Container)) { return $def }\n  return ''\n}\nfunction Resolve-Adb([string]$s) {\n  $sdk = Resolve-Sdk $s\n  if ($sdk) {\n    $c = Join-Path $sdk 'platform-tools\\adb.exe'\n    if (Test-Path -LiteralPath $c -PathType Leaf) { return $c }\n  }\n  $cmd = Get-Command adb -ErrorAction SilentlyContinue\n  if ($cmd) { return $cmd.Source }\n  return ''\n}\nfunction Resolve-Emulator([string]$s) {\n  $sdk = Resolve-Sdk $s\n  if ($sdk) {\n    $c = Join-Path $sdk 'emulator\\emulator.exe'\n    if (Test-Path -LiteralPath $c -PathType Leaf) { return $c }\n  }\n  $cmd = Get-Command emulator -ErrorAction SilentlyContinue\n  if ($cmd) { return $cmd.Source }\n  return ''\n}\nfunction Resolve-AppId([string]$id, [string]$mod) {\n  if ($id) { return $id }\n  if (-not $mod) { $mod = 'app' }\n  $dir = ($mod -replace '^:', '') -replace ':', '\\'\n  foreach ($f in @(\"$dir\\build.gradle.kts\", \"$dir\\build.gradle\", 'build.gradle.kts', 'build.gradle')) {\n    if (Test-Path -LiteralPath $f -PathType Leaf) {\n      $m = Select-String -LiteralPath $f -Pattern 'applicationId\\s*=?\\s*[\"'']([A-Za-z0-9._-]+)[\"'']' | Select-Object -First 1\n      if ($m) { return $m.Matches[0].Groups[1].Value }\n    }\n  }\n  foreach ($f in @(\"$dir\\build.gradle.kts\", \"$dir\\build.gradle\")) {\n    if (Test-Path -LiteralPath $f -PathType Leaf) {\n      $m = Select-String -LiteralPath $f -Pattern 'namespace\\s*=?\\s*[\"'']([A-Za-z0-9._-]+)[\"'']' | Select-Object -First 1\n      if ($m) { return $m.Matches[0].Groups[1].Value }\n    }\n  }\n  foreach ($f in @(\"$dir\\src\\main\\AndroidManifest.xml\", 'src\\main\\AndroidManifest.xml')) {\n    if (Test-Path -LiteralPath $f -PathType Leaf) {\n      $m = Select-String -LiteralPath $f -Pattern 'package\\s*=\\s*[\"'']([A-Za-z0-9._-]+)[\"'']' | Select-Object -First 1\n      if ($m) { return $m.Matches[0].Groups[1].Value }\n    }\n  }\n  return ''\n}\nfunction Invoke-Gradle([string[]]$tasks) {\n  $a = @()\n  if ($env:PLUGIN_PLAIN -eq 'true') { $a += '--console=plain' }\n  if ($env:PLUGIN_OFFLINE -eq 'true') { $a += '--offline' }\n  $a += $tasks\n  if ($env:PLUGIN_WRAPPER -eq 'true' -and (Test-Path -LiteralPath 'gradlew.bat' -PathType Leaf)) {\n    & .\\gradlew.bat @a\n  } else {\n    & gradle @a\n  }\n  return $LASTEXITCODE\n}\n$mod = if ($env:PLUGIN_MODULE) { $env:PLUGIN_MODULE -replace '^:', '' } else { 'app' }\n$var = if ($env:PLUGIN_VARIANT) { $env:PLUGIN_VARIANT } else { 'Debug' }\nif ($env:PLUGIN_DEVICE) { $env:ANDROID_SERIAL = $env:PLUGIN_DEVICE }\n$rc = Invoke-Gradle @(\":${mod}:install${var}\")\nif ($rc -ne 0) { exit $rc }\n$pkg = Resolve-AppId $env:PLUGIN_APP_ID $mod\nif (-not $pkg) {\n  Write-Warning \"Installed APK, but could not infer Application ID. Set 'Application ID' in Android plugin settings to auto-launch.\"\n  exit 0\n}\n$adb = Resolve-Adb $env:PLUGIN_SDK\nif (-not $adb) { Write-Error 'adb not found. Configure Android SDK Path or add platform-tools to PATH.'; exit 1 }\nWrite-Host \"Launching $pkg...\"\n$adbArgs = @()\nif ($env:PLUGIN_DEVICE) { $adbArgs += @('-s', $env:PLUGIN_DEVICE) }\n$adbArgs += @('shell', 'monkey', '-p', $pkg, '-c', 'android.intent.category.LAUNCHER', '1')\n& $adb @adbArgs\nexit $LASTEXITCODE\n"
+          ]
+        },
+        "env": {
+          "default": {},
+          "windows": {
+            "PLUGIN_WRAPPER": "${setting:useWrapper}",
+            "PLUGIN_OFFLINE": "${setting:offline}",
+            "PLUGIN_PLAIN": "${setting:consolePlain}",
+            "PLUGIN_MODULE": "${setting:module}",
+            "PLUGIN_VARIANT": "${setting:variant}",
+            "PLUGIN_DEVICE": "${setting:device}",
+            "PLUGIN_APP_ID": "${setting:applicationId}",
+            "PLUGIN_SDK": "${setting:sdkPath}"
+          }
+        },
+        "cwd": "${project:root}",
+        "in": "terminal",
+        "save": "all",
+        "when": {
+          "projectFiles": [
+            "*/src/main/AndroidManifest.xml",
+            "src/main/AndroidManifest.xml",
+            "local.properties"
+          ]
+        },
+        "problemPattern": "android"
+      },
+      {
+        "id": "assemble",
+        "title": "%command.assemble%",
+        "shell": false,
+        "command": {
+          "default": "sh",
+          "windows": "powershell"
+        },
+        "args": {
+          "default": [
+            "-c",
+            "run_gradle() {\n  use_w=$1; offline=$2; plain=$3; shift 3\n  set -- \"$@\"\n  if [ \"$plain\" = true ]; then set -- --console=plain \"$@\"; fi\n  if [ \"$offline\" = true ]; then set -- --offline \"$@\"; fi\n  if [ \"$use_w\" = true ] && [ -f gradlew ]; then\n    if [ -x gradlew ]; then ./gradlew \"$@\"; else sh ./gradlew \"$@\"; fi\n  else\n    gradle \"$@\"\n  fi\n}\nmod=\"${4:-app}\"; mod=\"${mod#:}\"; var=\"${5:-Debug}\"\nrun_gradle \"$1\" \"$2\" \"$3\" \":$mod:assemble$var\"\n",
+            "sh",
+            "${setting:useWrapper}",
+            "${setting:offline}",
+            "${setting:consolePlain}",
+            "${setting:module}",
+            "${setting:variant}"
+          ],
+          "windows": [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "function Invoke-Gradle([string[]]$tasks) {\n  $a = @()\n  if ($env:PLUGIN_PLAIN -eq 'true') { $a += '--console=plain' }\n  if ($env:PLUGIN_OFFLINE -eq 'true') { $a += '--offline' }\n  $a += $tasks\n  if ($env:PLUGIN_WRAPPER -eq 'true' -and (Test-Path -LiteralPath 'gradlew.bat' -PathType Leaf)) {\n    & .\\gradlew.bat @a\n  } else {\n    & gradle @a\n  }\n  return $LASTEXITCODE\n}\n$mod = if ($env:PLUGIN_MODULE) { $env:PLUGIN_MODULE -replace '^:', '' } else { 'app' }\n$var = if ($env:PLUGIN_VARIANT) { $env:PLUGIN_VARIANT } else { 'Debug' }\n$rc = Invoke-Gradle @(\":${mod}:assemble${var}\"); exit $rc\n"
+          ]
+        },
+        "env": {
+          "default": {},
+          "windows": {
+            "PLUGIN_WRAPPER": "${setting:useWrapper}",
+            "PLUGIN_OFFLINE": "${setting:offline}",
+            "PLUGIN_PLAIN": "${setting:consolePlain}",
+            "PLUGIN_MODULE": "${setting:module}",
+            "PLUGIN_VARIANT": "${setting:variant}"
+          }
+        },
+        "cwd": "${project:root}",
+        "in": "background",
+        "save": "all",
+        "when": {
+          "projectFiles": [
+            "*/src/main/AndroidManifest.xml",
+            "src/main/AndroidManifest.xml",
+            "local.properties"
+          ]
+        },
+        "problemPattern": "android"
+      },
+      {
+        "id": "install",
+        "title": "%command.install%",
+        "shell": false,
+        "command": {
+          "default": "sh",
+          "windows": "powershell"
+        },
+        "args": {
+          "default": [
+            "-c",
+            "run_gradle() {\n  use_w=$1; offline=$2; plain=$3; shift 3\n  set -- \"$@\"\n  if [ \"$plain\" = true ]; then set -- --console=plain \"$@\"; fi\n  if [ \"$offline\" = true ]; then set -- --offline \"$@\"; fi\n  if [ \"$use_w\" = true ] && [ -f gradlew ]; then\n    if [ -x gradlew ]; then ./gradlew \"$@\"; else sh ./gradlew \"$@\"; fi\n  else\n    gradle \"$@\"\n  fi\n}\nmod=\"${4:-app}\"; mod=\"${mod#:}\"; var=\"${5:-Debug}\"\nif [ -n \"$6\" ]; then export ANDROID_SERIAL=\"$6\"; fi\nrun_gradle \"$1\" \"$2\" \"$3\" \":$mod:install$var\"\n",
+            "sh",
+            "${setting:useWrapper}",
+            "${setting:offline}",
+            "${setting:consolePlain}",
+            "${setting:module}",
+            "${setting:variant}",
+            "${setting:device}"
+          ],
+          "windows": [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "function Invoke-Gradle([string[]]$tasks) {\n  $a = @()\n  if ($env:PLUGIN_PLAIN -eq 'true') { $a += '--console=plain' }\n  if ($env:PLUGIN_OFFLINE -eq 'true') { $a += '--offline' }\n  $a += $tasks\n  if ($env:PLUGIN_WRAPPER -eq 'true' -and (Test-Path -LiteralPath 'gradlew.bat' -PathType Leaf)) {\n    & .\\gradlew.bat @a\n  } else {\n    & gradle @a\n  }\n  return $LASTEXITCODE\n}\n$mod = if ($env:PLUGIN_MODULE) { $env:PLUGIN_MODULE -replace '^:', '' } else { 'app' }\n$var = if ($env:PLUGIN_VARIANT) { $env:PLUGIN_VARIANT } else { 'Debug' }\nif ($env:PLUGIN_DEVICE) { $env:ANDROID_SERIAL = $env:PLUGIN_DEVICE }\n$rc = Invoke-Gradle @(\":${mod}:install${var}\"); exit $rc\n"
+          ]
+        },
+        "env": {
+          "default": {},
+          "windows": {
+            "PLUGIN_WRAPPER": "${setting:useWrapper}",
+            "PLUGIN_OFFLINE": "${setting:offline}",
+            "PLUGIN_PLAIN": "${setting:consolePlain}",
+            "PLUGIN_MODULE": "${setting:module}",
+            "PLUGIN_VARIANT": "${setting:variant}",
+            "PLUGIN_DEVICE": "${setting:device}"
+          }
+        },
+        "cwd": "${project:root}",
+        "in": "terminal",
+        "save": "all",
+        "when": {
+          "projectFiles": [
+            "*/src/main/AndroidManifest.xml",
+            "src/main/AndroidManifest.xml",
+            "local.properties"
+          ]
+        },
+        "problemPattern": "android"
+      },
+      {
+        "id": "test-unit",
+        "title": "%command.testUnit%",
+        "shell": false,
+        "command": {
+          "default": "sh",
+          "windows": "powershell"
+        },
+        "args": {
+          "default": [
+            "-c",
+            "run_gradle() {\n  use_w=$1; offline=$2; plain=$3; shift 3\n  set -- \"$@\"\n  if [ \"$plain\" = true ]; then set -- --console=plain \"$@\"; fi\n  if [ \"$offline\" = true ]; then set -- --offline \"$@\"; fi\n  if [ \"$use_w\" = true ] && [ -f gradlew ]; then\n    if [ -x gradlew ]; then ./gradlew \"$@\"; else sh ./gradlew \"$@\"; fi\n  else\n    gradle \"$@\"\n  fi\n}\nmod=\"${4:-app}\"; mod=\"${mod#:}\"; var=\"${5:-Debug}\"\nrun_gradle \"$1\" \"$2\" \"$3\" \":$mod:test$varUnitTest\"\n",
+            "sh",
+            "${setting:useWrapper}",
+            "${setting:offline}",
+            "${setting:consolePlain}",
+            "${setting:module}",
+            "${setting:variant}"
+          ],
+          "windows": [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "function Invoke-Gradle([string[]]$tasks) {\n  $a = @()\n  if ($env:PLUGIN_PLAIN -eq 'true') { $a += '--console=plain' }\n  if ($env:PLUGIN_OFFLINE -eq 'true') { $a += '--offline' }\n  $a += $tasks\n  if ($env:PLUGIN_WRAPPER -eq 'true' -and (Test-Path -LiteralPath 'gradlew.bat' -PathType Leaf)) {\n    & .\\gradlew.bat @a\n  } else {\n    & gradle @a\n  }\n  return $LASTEXITCODE\n}\n$mod = if ($env:PLUGIN_MODULE) { $env:PLUGIN_MODULE -replace '^:', '' } else { 'app' }\n$var = if ($env:PLUGIN_VARIANT) { $env:PLUGIN_VARIANT } else { 'Debug' }\n$rc = Invoke-Gradle @(\":${mod}:test${var}UnitTest\"); exit $rc\n"
+          ]
+        },
+        "env": {
+          "default": {},
+          "windows": {
+            "PLUGIN_WRAPPER": "${setting:useWrapper}",
+            "PLUGIN_OFFLINE": "${setting:offline}",
+            "PLUGIN_PLAIN": "${setting:consolePlain}",
+            "PLUGIN_MODULE": "${setting:module}",
+            "PLUGIN_VARIANT": "${setting:variant}"
+          }
+        },
+        "cwd": "${project:root}",
+        "in": "terminal",
+        "save": "all",
+        "when": {
+          "projectFiles": [
+            "*/src/main/AndroidManifest.xml",
+            "src/main/AndroidManifest.xml",
+            "local.properties"
+          ]
+        },
+        "problemPattern": "android"
+      },
+      {
+        "id": "test-instrumented",
+        "title": "%command.testInstrumented%",
+        "shell": false,
+        "command": {
+          "default": "sh",
+          "windows": "powershell"
+        },
+        "args": {
+          "default": [
+            "-c",
+            "run_gradle() {\n  use_w=$1; offline=$2; plain=$3; shift 3\n  set -- \"$@\"\n  if [ \"$plain\" = true ]; then set -- --console=plain \"$@\"; fi\n  if [ \"$offline\" = true ]; then set -- --offline \"$@\"; fi\n  if [ \"$use_w\" = true ] && [ -f gradlew ]; then\n    if [ -x gradlew ]; then ./gradlew \"$@\"; else sh ./gradlew \"$@\"; fi\n  else\n    gradle \"$@\"\n  fi\n}\nmod=\"${4:-app}\"; mod=\"${mod#:}\"; var=\"${5:-Debug}\"\nif [ -n \"$6\" ]; then export ANDROID_SERIAL=\"$6\"; fi\nrun_gradle \"$1\" \"$2\" \"$3\" \":$mod:connected$varAndroidTest\"\n",
+            "sh",
+            "${setting:useWrapper}",
+            "${setting:offline}",
+            "${setting:consolePlain}",
+            "${setting:module}",
+            "${setting:variant}",
+            "${setting:device}"
+          ],
+          "windows": [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "function Invoke-Gradle([string[]]$tasks) {\n  $a = @()\n  if ($env:PLUGIN_PLAIN -eq 'true') { $a += '--console=plain' }\n  if ($env:PLUGIN_OFFLINE -eq 'true') { $a += '--offline' }\n  $a += $tasks\n  if ($env:PLUGIN_WRAPPER -eq 'true' -and (Test-Path -LiteralPath 'gradlew.bat' -PathType Leaf)) {\n    & .\\gradlew.bat @a\n  } else {\n    & gradle @a\n  }\n  return $LASTEXITCODE\n}\n$mod = if ($env:PLUGIN_MODULE) { $env:PLUGIN_MODULE -replace '^:', '' } else { 'app' }\n$var = if ($env:PLUGIN_VARIANT) { $env:PLUGIN_VARIANT } else { 'Debug' }\nif ($env:PLUGIN_DEVICE) { $env:ANDROID_SERIAL = $env:PLUGIN_DEVICE }\n$rc = Invoke-Gradle @(\":${mod}:connected${var}AndroidTest\"); exit $rc\n"
+          ]
+        },
+        "env": {
+          "default": {},
+          "windows": {
+            "PLUGIN_WRAPPER": "${setting:useWrapper}",
+            "PLUGIN_OFFLINE": "${setting:offline}",
+            "PLUGIN_PLAIN": "${setting:consolePlain}",
+            "PLUGIN_MODULE": "${setting:module}",
+            "PLUGIN_VARIANT": "${setting:variant}",
+            "PLUGIN_DEVICE": "${setting:device}"
+          }
+        },
+        "cwd": "${project:root}",
+        "in": "terminal",
+        "save": "all",
+        "when": {
+          "projectFiles": [
+            "*/src/main/AndroidManifest.xml",
+            "src/main/AndroidManifest.xml",
+            "local.properties"
+          ]
+        },
+        "problemPattern": "android"
+      },
+      {
+        "id": "lint",
+        "title": "%command.lint%",
+        "shell": false,
+        "command": {
+          "default": "sh",
+          "windows": "powershell"
+        },
+        "args": {
+          "default": [
+            "-c",
+            "run_gradle() {\n  use_w=$1; offline=$2; plain=$3; shift 3\n  set -- \"$@\"\n  if [ \"$plain\" = true ]; then set -- --console=plain \"$@\"; fi\n  if [ \"$offline\" = true ]; then set -- --offline \"$@\"; fi\n  if [ \"$use_w\" = true ] && [ -f gradlew ]; then\n    if [ -x gradlew ]; then ./gradlew \"$@\"; else sh ./gradlew \"$@\"; fi\n  else\n    gradle \"$@\"\n  fi\n}\nmod=\"${4:-app}\"; mod=\"${mod#:}\"; var=\"${5:-Debug}\"\nrun_gradle \"$1\" \"$2\" \"$3\" \":$mod:lint$var\"\n",
+            "sh",
+            "${setting:useWrapper}",
+            "${setting:offline}",
+            "${setting:consolePlain}",
+            "${setting:module}",
+            "${setting:variant}"
+          ],
+          "windows": [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "function Invoke-Gradle([string[]]$tasks) {\n  $a = @()\n  if ($env:PLUGIN_PLAIN -eq 'true') { $a += '--console=plain' }\n  if ($env:PLUGIN_OFFLINE -eq 'true') { $a += '--offline' }\n  $a += $tasks\n  if ($env:PLUGIN_WRAPPER -eq 'true' -and (Test-Path -LiteralPath 'gradlew.bat' -PathType Leaf)) {\n    & .\\gradlew.bat @a\n  } else {\n    & gradle @a\n  }\n  return $LASTEXITCODE\n}\n$mod = if ($env:PLUGIN_MODULE) { $env:PLUGIN_MODULE -replace '^:', '' } else { 'app' }\n$var = if ($env:PLUGIN_VARIANT) { $env:PLUGIN_VARIANT } else { 'Debug' }\n$rc = Invoke-Gradle @(\":${mod}:lint${var}\"); exit $rc\n"
+          ]
+        },
+        "env": {
+          "default": {},
+          "windows": {
+            "PLUGIN_WRAPPER": "${setting:useWrapper}",
+            "PLUGIN_OFFLINE": "${setting:offline}",
+            "PLUGIN_PLAIN": "${setting:consolePlain}",
+            "PLUGIN_MODULE": "${setting:module}",
+            "PLUGIN_VARIANT": "${setting:variant}"
+          }
+        },
+        "cwd": "${project:root}",
+        "in": "background",
+        "save": "all",
+        "when": {
+          "projectFiles": [
+            "*/src/main/AndroidManifest.xml",
+            "src/main/AndroidManifest.xml",
+            "local.properties"
+          ]
+        },
+        "problemPattern": "android"
+      },
+      {
+        "id": "clean",
+        "title": "%command.clean%",
+        "shell": false,
+        "command": {
+          "default": "sh",
+          "windows": "powershell"
+        },
+        "args": {
+          "default": [
+            "-c",
+            "run_gradle() {\n  use_w=$1; offline=$2; plain=$3; shift 3\n  set -- \"$@\"\n  if [ \"$plain\" = true ]; then set -- --console=plain \"$@\"; fi\n  if [ \"$offline\" = true ]; then set -- --offline \"$@\"; fi\n  if [ \"$use_w\" = true ] && [ -f gradlew ]; then\n    if [ -x gradlew ]; then ./gradlew \"$@\"; else sh ./gradlew \"$@\"; fi\n  else\n    gradle \"$@\"\n  fi\n}\nrun_gradle \"$1\" \"$2\" \"$3\" clean\n",
+            "sh",
+            "${setting:useWrapper}",
+            "${setting:offline}",
+            "${setting:consolePlain}"
+          ],
+          "windows": [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "function Invoke-Gradle([string[]]$tasks) {\n  $a = @()\n  if ($env:PLUGIN_PLAIN -eq 'true') { $a += '--console=plain' }\n  if ($env:PLUGIN_OFFLINE -eq 'true') { $a += '--offline' }\n  $a += $tasks\n  if ($env:PLUGIN_WRAPPER -eq 'true' -and (Test-Path -LiteralPath 'gradlew.bat' -PathType Leaf)) {\n    & .\\gradlew.bat @a\n  } else {\n    & gradle @a\n  }\n  return $LASTEXITCODE\n}\n$rc = Invoke-Gradle @('clean'); exit $rc\n"
+          ]
+        },
+        "env": {
+          "default": {},
+          "windows": {
+            "PLUGIN_WRAPPER": "${setting:useWrapper}",
+            "PLUGIN_OFFLINE": "${setting:offline}",
+            "PLUGIN_PLAIN": "${setting:consolePlain}"
+          }
+        },
+        "cwd": "${project:root}",
+        "in": "background",
+        "when": {
+          "projectFiles": [
+            "*/src/main/AndroidManifest.xml",
+            "src/main/AndroidManifest.xml",
+            "local.properties"
+          ]
+        },
+        "problemPattern": "android"
+      },
+      {
+        "id": "gradle-tasks",
+        "title": "%command.gradleTasks%",
+        "shell": false,
+        "command": {
+          "default": "sh",
+          "windows": "powershell"
+        },
+        "args": {
+          "default": [
+            "-c",
+            "run_gradle() {\n  use_w=$1; offline=$2; plain=$3; shift 3\n  set -- \"$@\"\n  if [ \"$plain\" = true ]; then set -- --console=plain \"$@\"; fi\n  if [ \"$offline\" = true ]; then set -- --offline \"$@\"; fi\n  if [ \"$use_w\" = true ] && [ -f gradlew ]; then\n    if [ -x gradlew ]; then ./gradlew \"$@\"; else sh ./gradlew \"$@\"; fi\n  else\n    gradle \"$@\"\n  fi\n}\nuse_w=$1; offline=$2; plain=$3; tasks=$4\nset -f\n# shellcheck disable=SC2086\nset -- $tasks\nrun_gradle \"$use_w\" \"$offline\" \"$plain\" \"$@\"\n",
+            "sh",
+            "${setting:useWrapper}",
+            "${setting:offline}",
+            "${setting:consolePlain}",
+            "${input:gradleTasks}"
+          ],
+          "windows": [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "function Invoke-Gradle([string[]]$tasks) {\n  $a = @()\n  if ($env:PLUGIN_PLAIN -eq 'true') { $a += '--console=plain' }\n  if ($env:PLUGIN_OFFLINE -eq 'true') { $a += '--offline' }\n  $a += $tasks\n  if ($env:PLUGIN_WRAPPER -eq 'true' -and (Test-Path -LiteralPath 'gradlew.bat' -PathType Leaf)) {\n    & .\\gradlew.bat @a\n  } else {\n    & gradle @a\n  }\n  return $LASTEXITCODE\n}\n$tasks = @($env:PLUGIN_TASKS -split '\\s+' | Where-Object { $_ -ne '' })\n$rc = Invoke-Gradle $tasks; exit $rc\n"
+          ]
+        },
+        "env": {
+          "default": {},
+          "windows": {
+            "PLUGIN_WRAPPER": "${setting:useWrapper}",
+            "PLUGIN_OFFLINE": "${setting:offline}",
+            "PLUGIN_PLAIN": "${setting:consolePlain}",
+            "PLUGIN_TASKS": "${input:gradleTasks}"
+          }
+        },
+        "cwd": "${project:root}",
+        "in": "terminal",
+        "save": "all",
+        "when": {
+          "projectFiles": [
+            "*/src/main/AndroidManifest.xml",
+            "src/main/AndroidManifest.xml",
+            "local.properties"
+          ]
+        },
+        "problemPattern": "android"
+      },
+      {
+        "id": "devices",
+        "title": "%command.devices%",
+        "shell": false,
+        "command": {
+          "default": "sh",
+          "windows": "powershell"
+        },
+        "args": {
+          "default": [
+            "-c",
+            "resolve_sdk() {\n  if [ -n \"$1\" ] && [ -d \"$1\" ]; then printf '%s' \"$1\"; return; fi\n  if [ -n \"${ANDROID_HOME:-}\" ] && [ -d \"$ANDROID_HOME\" ]; then printf '%s' \"$ANDROID_HOME\"; return; fi\n  if [ -n \"${ANDROID_SDK_ROOT:-}\" ] && [ -d \"$ANDROID_SDK_ROOT\" ]; then printf '%s' \"$ANDROID_SDK_ROOT\"; return; fi\n  if [ -f local.properties ]; then\n    p=$(sed -n 's/^[[:space:]]*sdk\\.dir[[:space:]]*=[[:space:]]*//p' local.properties | head -n 1 | tr -d '\\r' | sed 's/\\\\:/:/g; s/\\\\\\\\/\\\\/g')\n    if [ -n \"$p\" ] && [ -d \"$p\" ]; then printf '%s' \"$p\"; return; fi\n  fi\n  for d in \"$HOME/Library/Android/sdk\" \"$HOME/Android/Sdk\"; do\n    if [ -d \"$d\" ]; then printf '%s' \"$d\"; return; fi\n  done\n}\nresolve_adb() {\n  sdk=$(resolve_sdk \"$1\")\n  if [ -n \"$sdk\" ] && [ -x \"$sdk/platform-tools/adb\" ]; then printf '%s' \"$sdk/platform-tools/adb\"; return; fi\n  command -v adb 2>/dev/null || true\n}\nresolve_emulator() {\n  sdk=$(resolve_sdk \"$1\")\n  if [ -n \"$sdk\" ] && [ -x \"$sdk/emulator/emulator\" ]; then printf '%s' \"$sdk/emulator/emulator\"; return; fi\n  command -v emulator 2>/dev/null || true\n}\nadb_bin=$(resolve_adb \"$1\")\nif [ -z \"$adb_bin\" ]; then echo \"adb not found. Configure Android SDK Path or add platform-tools to PATH.\" >&2; exit 1; fi\nexec \"$adb_bin\" devices -l\n",
+            "sh",
+            "${setting:sdkPath}"
+          ],
+          "windows": [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "function Resolve-Sdk([string]$s) {\n  if ($s -and (Test-Path -LiteralPath $s -PathType Container)) { return $s }\n  if ($env:ANDROID_HOME -and (Test-Path -LiteralPath $env:ANDROID_HOME -PathType Container)) { return $env:ANDROID_HOME }\n  if ($env:ANDROID_SDK_ROOT -and (Test-Path -LiteralPath $env:ANDROID_SDK_ROOT -PathType Container)) { return $env:ANDROID_SDK_ROOT }\n  if (Test-Path -LiteralPath 'local.properties' -PathType Leaf) {\n    $line = Get-Content -LiteralPath 'local.properties' | Where-Object { $_ -match '^\\s*sdk\\.dir\\s*=' } | Select-Object -First 1\n    if ($line) {\n      $p = ($line -replace '^\\s*sdk\\.dir\\s*=\\s*', '').Trim() -replace '\\\\:', ':' -replace '\\\\\\\\', '\\'\n      if ($p -and (Test-Path -LiteralPath $p -PathType Container)) { return $p }\n    }\n  }\n  $def = Join-Path $env:LOCALAPPDATA 'Android\\Sdk'\n  if ($def -and (Test-Path -LiteralPath $def -PathType Container)) { return $def }\n  return ''\n}\nfunction Resolve-Adb([string]$s) {\n  $sdk = Resolve-Sdk $s\n  if ($sdk) {\n    $c = Join-Path $sdk 'platform-tools\\adb.exe'\n    if (Test-Path -LiteralPath $c -PathType Leaf) { return $c }\n  }\n  $cmd = Get-Command adb -ErrorAction SilentlyContinue\n  if ($cmd) { return $cmd.Source }\n  return ''\n}\nfunction Resolve-Emulator([string]$s) {\n  $sdk = Resolve-Sdk $s\n  if ($sdk) {\n    $c = Join-Path $sdk 'emulator\\emulator.exe'\n    if (Test-Path -LiteralPath $c -PathType Leaf) { return $c }\n  }\n  $cmd = Get-Command emulator -ErrorAction SilentlyContinue\n  if ($cmd) { return $cmd.Source }\n  return ''\n}\n$adb = Resolve-Adb $env:PLUGIN_SDK\nif (-not $adb) { Write-Error 'adb not found. Configure Android SDK Path or add platform-tools to PATH.'; exit 1 }\n& $adb devices -l\nexit $LASTEXITCODE\n"
+          ]
+        },
+        "env": {
+          "default": {},
+          "windows": {
+            "PLUGIN_SDK": "${setting:sdkPath}"
+          }
+        },
+        "cwd": "${project:root}",
+        "in": "background",
+        "output": "popup"
+      },
+      {
+        "id": "logcat",
+        "title": "%command.logcat%",
+        "shell": false,
+        "command": {
+          "default": "sh",
+          "windows": "powershell"
+        },
+        "args": {
+          "default": [
+            "-c",
+            "resolve_sdk() {\n  if [ -n \"$1\" ] && [ -d \"$1\" ]; then printf '%s' \"$1\"; return; fi\n  if [ -n \"${ANDROID_HOME:-}\" ] && [ -d \"$ANDROID_HOME\" ]; then printf '%s' \"$ANDROID_HOME\"; return; fi\n  if [ -n \"${ANDROID_SDK_ROOT:-}\" ] && [ -d \"$ANDROID_SDK_ROOT\" ]; then printf '%s' \"$ANDROID_SDK_ROOT\"; return; fi\n  if [ -f local.properties ]; then\n    p=$(sed -n 's/^[[:space:]]*sdk\\.dir[[:space:]]*=[[:space:]]*//p' local.properties | head -n 1 | tr -d '\\r' | sed 's/\\\\:/:/g; s/\\\\\\\\/\\\\/g')\n    if [ -n \"$p\" ] && [ -d \"$p\" ]; then printf '%s' \"$p\"; return; fi\n  fi\n  for d in \"$HOME/Library/Android/sdk\" \"$HOME/Android/Sdk\"; do\n    if [ -d \"$d\" ]; then printf '%s' \"$d\"; return; fi\n  done\n}\nresolve_adb() {\n  sdk=$(resolve_sdk \"$1\")\n  if [ -n \"$sdk\" ] && [ -x \"$sdk/platform-tools/adb\" ]; then printf '%s' \"$sdk/platform-tools/adb\"; return; fi\n  command -v adb 2>/dev/null || true\n}\nresolve_emulator() {\n  sdk=$(resolve_sdk \"$1\")\n  if [ -n \"$sdk\" ] && [ -x \"$sdk/emulator/emulator\" ]; then printf '%s' \"$sdk/emulator/emulator\"; return; fi\n  command -v emulator 2>/dev/null || true\n}\nresolve_app_id() {\n  if [ -n \"$1\" ]; then printf '%s' \"$1\"; return; fi\n  mod=\"${2:-app}\"\n  mod=$(printf '%s' \"$mod\" | sed 's/^://; s/:/\\//g')\n  for f in \"$mod/build.gradle.kts\" \"$mod/build.gradle\" \"build.gradle.kts\" \"build.gradle\"; do\n    if [ -f \"$f\" ]; then\n      id=$(sed -nE 's/.*applicationId[[:space:]]*[=]?[[:space:]]*[\"'\"'\"']([A-Za-z0-9._-]+)[\"'\"'\"'].*/\\1/p' \"$f\" | head -n 1)\n      if [ -n \"$id\" ]; then printf '%s' \"$id\"; return; fi\n    fi\n  done\n  for f in \"$mod/build.gradle.kts\" \"$mod/build.gradle\"; do\n    if [ -f \"$f\" ]; then\n      id=$(sed -nE 's/.*namespace[[:space:]]*[=]?[[:space:]]*[\"'\"'\"']([A-Za-z0-9._-]+)[\"'\"'\"'].*/\\1/p' \"$f\" | head -n 1)\n      if [ -n \"$id\" ]; then printf '%s' \"$id\"; return; fi\n    fi\n  done\n  for f in \"$mod/src/main/AndroidManifest.xml\" \"src/main/AndroidManifest.xml\"; do\n    if [ -f \"$f\" ]; then\n      id=$(sed -nE 's/.*package[[:space:]]*=[[:space:]]*[\"'\"'\"']([A-Za-z0-9._-]+)[\"'\"'\"'].*/\\1/p' \"$f\" | head -n 1)\n      if [ -n \"$id\" ]; then printf '%s' \"$id\"; return; fi\n    fi\n  done\n}\nadb_bin=$(resolve_adb \"$1\")\nif [ -z \"$adb_bin\" ]; then echo \"adb not found. Configure Android SDK Path or add platform-tools to PATH.\" >&2; exit 1; fi\ndev=\"$2\"; level=\"${3:-I}\"; app_id=\"$4\"; mod=\"$5\"\npkg=$(resolve_app_id \"$app_id\" \"$mod\")\nset --\nif [ -n \"$dev\" ]; then set -- -s \"$dev\"; fi\npid=\"\"\nif [ -n \"$pkg\" ]; then\n  pid=$(\"$adb_bin\" \"$@\" shell pidof -s \"$pkg\" 2>/dev/null | tr -d '\\r\\n' || true)\nfi\nif [ -n \"$pid\" ]; then\n  echo \"Streaming logcat for $pkg (PID $pid, level >= $level)...\"\n  exec \"$adb_bin\" \"$@\" logcat -v color --pid=\"$pid\" \"*:$level\"\nelse\n  if [ -n \"$pkg\" ]; then\n    echo \"App $pkg is not running; streaming full logcat (level >= $level)...\"\n  fi\n  exec \"$adb_bin\" \"$@\" logcat -v color \"*:$level\"\nfi\n",
+            "sh",
+            "${setting:sdkPath}",
+            "${setting:device}",
+            "${setting:logcatLevel}",
+            "${setting:applicationId}",
+            "${setting:module}"
+          ],
+          "windows": [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "function Resolve-Sdk([string]$s) {\n  if ($s -and (Test-Path -LiteralPath $s -PathType Container)) { return $s }\n  if ($env:ANDROID_HOME -and (Test-Path -LiteralPath $env:ANDROID_HOME -PathType Container)) { return $env:ANDROID_HOME }\n  if ($env:ANDROID_SDK_ROOT -and (Test-Path -LiteralPath $env:ANDROID_SDK_ROOT -PathType Container)) { return $env:ANDROID_SDK_ROOT }\n  if (Test-Path -LiteralPath 'local.properties' -PathType Leaf) {\n    $line = Get-Content -LiteralPath 'local.properties' | Where-Object { $_ -match '^\\s*sdk\\.dir\\s*=' } | Select-Object -First 1\n    if ($line) {\n      $p = ($line -replace '^\\s*sdk\\.dir\\s*=\\s*', '').Trim() -replace '\\\\:', ':' -replace '\\\\\\\\', '\\'\n      if ($p -and (Test-Path -LiteralPath $p -PathType Container)) { return $p }\n    }\n  }\n  $def = Join-Path $env:LOCALAPPDATA 'Android\\Sdk'\n  if ($def -and (Test-Path -LiteralPath $def -PathType Container)) { return $def }\n  return ''\n}\nfunction Resolve-Adb([string]$s) {\n  $sdk = Resolve-Sdk $s\n  if ($sdk) {\n    $c = Join-Path $sdk 'platform-tools\\adb.exe'\n    if (Test-Path -LiteralPath $c -PathType Leaf) { return $c }\n  }\n  $cmd = Get-Command adb -ErrorAction SilentlyContinue\n  if ($cmd) { return $cmd.Source }\n  return ''\n}\nfunction Resolve-Emulator([string]$s) {\n  $sdk = Resolve-Sdk $s\n  if ($sdk) {\n    $c = Join-Path $sdk 'emulator\\emulator.exe'\n    if (Test-Path -LiteralPath $c -PathType Leaf) { return $c }\n  }\n  $cmd = Get-Command emulator -ErrorAction SilentlyContinue\n  if ($cmd) { return $cmd.Source }\n  return ''\n}\nfunction Resolve-AppId([string]$id, [string]$mod) {\n  if ($id) { return $id }\n  if (-not $mod) { $mod = 'app' }\n  $dir = ($mod -replace '^:', '') -replace ':', '\\'\n  foreach ($f in @(\"$dir\\build.gradle.kts\", \"$dir\\build.gradle\", 'build.gradle.kts', 'build.gradle')) {\n    if (Test-Path -LiteralPath $f -PathType Leaf) {\n      $m = Select-String -LiteralPath $f -Pattern 'applicationId\\s*=?\\s*[\"'']([A-Za-z0-9._-]+)[\"'']' | Select-Object -First 1\n      if ($m) { return $m.Matches[0].Groups[1].Value }\n    }\n  }\n  foreach ($f in @(\"$dir\\build.gradle.kts\", \"$dir\\build.gradle\")) {\n    if (Test-Path -LiteralPath $f -PathType Leaf) {\n      $m = Select-String -LiteralPath $f -Pattern 'namespace\\s*=?\\s*[\"'']([A-Za-z0-9._-]+)[\"'']' | Select-Object -First 1\n      if ($m) { return $m.Matches[0].Groups[1].Value }\n    }\n  }\n  foreach ($f in @(\"$dir\\src\\main\\AndroidManifest.xml\", 'src\\main\\AndroidManifest.xml')) {\n    if (Test-Path -LiteralPath $f -PathType Leaf) {\n      $m = Select-String -LiteralPath $f -Pattern 'package\\s*=\\s*[\"'']([A-Za-z0-9._-]+)[\"'']' | Select-Object -First 1\n      if ($m) { return $m.Matches[0].Groups[1].Value }\n    }\n  }\n  return ''\n}\n$adb = Resolve-Adb $env:PLUGIN_SDK\nif (-not $adb) { Write-Error 'adb not found. Configure Android SDK Path or add platform-tools to PATH.'; exit 1 }\n$lvl = if ($env:PLUGIN_LEVEL) { $env:PLUGIN_LEVEL } else { 'I' }\n$pkg = Resolve-AppId $env:PLUGIN_APP_ID $env:PLUGIN_MODULE\n$base = @()\nif ($env:PLUGIN_DEVICE) { $base += @('-s', $env:PLUGIN_DEVICE) }\n$pidVal = ''\nif ($pkg) {\n  $pidVal = (& $adb @base shell pidof -s $pkg 2>$null | Out-String).Trim()\n}\nif ($pidVal) {\n  Write-Host \"Streaming logcat for $pkg (PID $pidVal, level >= $lvl)...\"\n  & $adb @base logcat -v color \"--pid=$pidVal\" \"*:$lvl\"\n} else {\n  if ($pkg) { Write-Host \"App $pkg is not running; streaming full logcat (level >= $lvl)...\" }\n  & $adb @base logcat -v color \"*:$lvl\"\n}\nexit $LASTEXITCODE\n"
+          ]
+        },
+        "env": {
+          "default": {},
+          "windows": {
+            "PLUGIN_SDK": "${setting:sdkPath}",
+            "PLUGIN_DEVICE": "${setting:device}",
+            "PLUGIN_LEVEL": "${setting:logcatLevel}",
+            "PLUGIN_APP_ID": "${setting:applicationId}",
+            "PLUGIN_MODULE": "${setting:module}"
+          }
+        },
+        "cwd": "${project:root}",
+        "in": "terminal"
+      },
+      {
+        "id": "logcat-filter",
+        "title": "%command.logcatFilter%",
+        "shell": false,
+        "command": {
+          "default": "sh",
+          "windows": "powershell"
+        },
+        "args": {
+          "default": [
+            "-c",
+            "resolve_sdk() {\n  if [ -n \"$1\" ] && [ -d \"$1\" ]; then printf '%s' \"$1\"; return; fi\n  if [ -n \"${ANDROID_HOME:-}\" ] && [ -d \"$ANDROID_HOME\" ]; then printf '%s' \"$ANDROID_HOME\"; return; fi\n  if [ -n \"${ANDROID_SDK_ROOT:-}\" ] && [ -d \"$ANDROID_SDK_ROOT\" ]; then printf '%s' \"$ANDROID_SDK_ROOT\"; return; fi\n  if [ -f local.properties ]; then\n    p=$(sed -n 's/^[[:space:]]*sdk\\.dir[[:space:]]*=[[:space:]]*//p' local.properties | head -n 1 | tr -d '\\r' | sed 's/\\\\:/:/g; s/\\\\\\\\/\\\\/g')\n    if [ -n \"$p\" ] && [ -d \"$p\" ]; then printf '%s' \"$p\"; return; fi\n  fi\n  for d in \"$HOME/Library/Android/sdk\" \"$HOME/Android/Sdk\"; do\n    if [ -d \"$d\" ]; then printf '%s' \"$d\"; return; fi\n  done\n}\nresolve_adb() {\n  sdk=$(resolve_sdk \"$1\")\n  if [ -n \"$sdk\" ] && [ -x \"$sdk/platform-tools/adb\" ]; then printf '%s' \"$sdk/platform-tools/adb\"; return; fi\n  command -v adb 2>/dev/null || true\n}\nresolve_emulator() {\n  sdk=$(resolve_sdk \"$1\")\n  if [ -n \"$sdk\" ] && [ -x \"$sdk/emulator/emulator\" ]; then printf '%s' \"$sdk/emulator/emulator\"; return; fi\n  command -v emulator 2>/dev/null || true\n}\nadb_bin=$(resolve_adb \"$1\")\nif [ -z \"$adb_bin\" ]; then echo \"adb not found. Configure Android SDK Path or add platform-tools to PATH.\" >&2; exit 1; fi\ndev=\"$2\"; level=\"${3:-I}\"; tag=\"$4\"\nset --\nif [ -n \"$dev\" ]; then set -- -s \"$dev\"; fi\nif [ -n \"$tag\" ]; then\n  case \"$tag\" in\n    *:*) exec \"$adb_bin\" \"$@\" logcat -v color -s \"$tag\" ;;\n    *) exec \"$adb_bin\" \"$@\" logcat -v color -s \"${tag}:${level}\" ;;\n  esac\nelse\n  exec \"$adb_bin\" \"$@\" logcat -v color \"*:$level\"\nfi\n",
+            "sh",
+            "${setting:sdkPath}",
+            "${setting:device}",
+            "${setting:logcatLevel}",
+            "${input:logcatTag}"
+          ],
+          "windows": [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "function Resolve-Sdk([string]$s) {\n  if ($s -and (Test-Path -LiteralPath $s -PathType Container)) { return $s }\n  if ($env:ANDROID_HOME -and (Test-Path -LiteralPath $env:ANDROID_HOME -PathType Container)) { return $env:ANDROID_HOME }\n  if ($env:ANDROID_SDK_ROOT -and (Test-Path -LiteralPath $env:ANDROID_SDK_ROOT -PathType Container)) { return $env:ANDROID_SDK_ROOT }\n  if (Test-Path -LiteralPath 'local.properties' -PathType Leaf) {\n    $line = Get-Content -LiteralPath 'local.properties' | Where-Object { $_ -match '^\\s*sdk\\.dir\\s*=' } | Select-Object -First 1\n    if ($line) {\n      $p = ($line -replace '^\\s*sdk\\.dir\\s*=\\s*', '').Trim() -replace '\\\\:', ':' -replace '\\\\\\\\', '\\'\n      if ($p -and (Test-Path -LiteralPath $p -PathType Container)) { return $p }\n    }\n  }\n  $def = Join-Path $env:LOCALAPPDATA 'Android\\Sdk'\n  if ($def -and (Test-Path -LiteralPath $def -PathType Container)) { return $def }\n  return ''\n}\nfunction Resolve-Adb([string]$s) {\n  $sdk = Resolve-Sdk $s\n  if ($sdk) {\n    $c = Join-Path $sdk 'platform-tools\\adb.exe'\n    if (Test-Path -LiteralPath $c -PathType Leaf) { return $c }\n  }\n  $cmd = Get-Command adb -ErrorAction SilentlyContinue\n  if ($cmd) { return $cmd.Source }\n  return ''\n}\nfunction Resolve-Emulator([string]$s) {\n  $sdk = Resolve-Sdk $s\n  if ($sdk) {\n    $c = Join-Path $sdk 'emulator\\emulator.exe'\n    if (Test-Path -LiteralPath $c -PathType Leaf) { return $c }\n  }\n  $cmd = Get-Command emulator -ErrorAction SilentlyContinue\n  if ($cmd) { return $cmd.Source }\n  return ''\n}\n$adb = Resolve-Adb $env:PLUGIN_SDK\nif (-not $adb) { Write-Error 'adb not found. Configure Android SDK Path or add platform-tools to PATH.'; exit 1 }\n$lvl = if ($env:PLUGIN_LEVEL) { $env:PLUGIN_LEVEL } else { 'I' }\n$tag = $env:PLUGIN_TAG\n$base = @()\nif ($env:PLUGIN_DEVICE) { $base += @('-s', $env:PLUGIN_DEVICE) }\nif ($tag) {\n  $spec = if ($tag -like '*:*') { $tag } else { \"${tag}:${lvl}\" }\n  & $adb @base logcat -v color -s $spec\n} else {\n  & $adb @base logcat -v color \"*:$lvl\"\n}\nexit $LASTEXITCODE\n"
+          ]
+        },
+        "env": {
+          "default": {},
+          "windows": {
+            "PLUGIN_SDK": "${setting:sdkPath}",
+            "PLUGIN_DEVICE": "${setting:device}",
+            "PLUGIN_LEVEL": "${setting:logcatLevel}",
+            "PLUGIN_TAG": "${input:logcatTag}"
+          }
+        },
+        "cwd": "${project:root}",
+        "in": "terminal"
+      },
+      {
+        "id": "install-apk",
+        "title": "%command.installApk%",
+        "shell": false,
+        "command": {
+          "default": "sh",
+          "windows": "powershell"
+        },
+        "args": {
+          "default": [
+            "-c",
+            "resolve_sdk() {\n  if [ -n \"$1\" ] && [ -d \"$1\" ]; then printf '%s' \"$1\"; return; fi\n  if [ -n \"${ANDROID_HOME:-}\" ] && [ -d \"$ANDROID_HOME\" ]; then printf '%s' \"$ANDROID_HOME\"; return; fi\n  if [ -n \"${ANDROID_SDK_ROOT:-}\" ] && [ -d \"$ANDROID_SDK_ROOT\" ]; then printf '%s' \"$ANDROID_SDK_ROOT\"; return; fi\n  if [ -f local.properties ]; then\n    p=$(sed -n 's/^[[:space:]]*sdk\\.dir[[:space:]]*=[[:space:]]*//p' local.properties | head -n 1 | tr -d '\\r' | sed 's/\\\\:/:/g; s/\\\\\\\\/\\\\/g')\n    if [ -n \"$p\" ] && [ -d \"$p\" ]; then printf '%s' \"$p\"; return; fi\n  fi\n  for d in \"$HOME/Library/Android/sdk\" \"$HOME/Android/Sdk\"; do\n    if [ -d \"$d\" ]; then printf '%s' \"$d\"; return; fi\n  done\n}\nresolve_adb() {\n  sdk=$(resolve_sdk \"$1\")\n  if [ -n \"$sdk\" ] && [ -x \"$sdk/platform-tools/adb\" ]; then printf '%s' \"$sdk/platform-tools/adb\"; return; fi\n  command -v adb 2>/dev/null || true\n}\nresolve_emulator() {\n  sdk=$(resolve_sdk \"$1\")\n  if [ -n \"$sdk\" ] && [ -x \"$sdk/emulator/emulator\" ]; then printf '%s' \"$sdk/emulator/emulator\"; return; fi\n  command -v emulator 2>/dev/null || true\n}\nadb_bin=$(resolve_adb \"$1\")\nif [ -z \"$adb_bin\" ]; then echo \"adb not found. Configure Android SDK Path or add platform-tools to PATH.\" >&2; exit 1; fi\ndev=\"$2\"; apk=\"$3\"\nif [ -n \"$dev\" ]; then\n  exec \"$adb_bin\" -s \"$dev\" install -r \"$apk\"\nelse\n  exec \"$adb_bin\" install -r \"$apk\"\nfi\n",
+            "sh",
+            "${setting:sdkPath}",
+            "${setting:device}",
+            "${input:apkFile}"
+          ],
+          "windows": [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "function Resolve-Sdk([string]$s) {\n  if ($s -and (Test-Path -LiteralPath $s -PathType Container)) { return $s }\n  if ($env:ANDROID_HOME -and (Test-Path -LiteralPath $env:ANDROID_HOME -PathType Container)) { return $env:ANDROID_HOME }\n  if ($env:ANDROID_SDK_ROOT -and (Test-Path -LiteralPath $env:ANDROID_SDK_ROOT -PathType Container)) { return $env:ANDROID_SDK_ROOT }\n  if (Test-Path -LiteralPath 'local.properties' -PathType Leaf) {\n    $line = Get-Content -LiteralPath 'local.properties' | Where-Object { $_ -match '^\\s*sdk\\.dir\\s*=' } | Select-Object -First 1\n    if ($line) {\n      $p = ($line -replace '^\\s*sdk\\.dir\\s*=\\s*', '').Trim() -replace '\\\\:', ':' -replace '\\\\\\\\', '\\'\n      if ($p -and (Test-Path -LiteralPath $p -PathType Container)) { return $p }\n    }\n  }\n  $def = Join-Path $env:LOCALAPPDATA 'Android\\Sdk'\n  if ($def -and (Test-Path -LiteralPath $def -PathType Container)) { return $def }\n  return ''\n}\nfunction Resolve-Adb([string]$s) {\n  $sdk = Resolve-Sdk $s\n  if ($sdk) {\n    $c = Join-Path $sdk 'platform-tools\\adb.exe'\n    if (Test-Path -LiteralPath $c -PathType Leaf) { return $c }\n  }\n  $cmd = Get-Command adb -ErrorAction SilentlyContinue\n  if ($cmd) { return $cmd.Source }\n  return ''\n}\nfunction Resolve-Emulator([string]$s) {\n  $sdk = Resolve-Sdk $s\n  if ($sdk) {\n    $c = Join-Path $sdk 'emulator\\emulator.exe'\n    if (Test-Path -LiteralPath $c -PathType Leaf) { return $c }\n  }\n  $cmd = Get-Command emulator -ErrorAction SilentlyContinue\n  if ($cmd) { return $cmd.Source }\n  return ''\n}\n$adb = Resolve-Adb $env:PLUGIN_SDK\nif (-not $adb) { Write-Error 'adb not found. Configure Android SDK Path or add platform-tools to PATH.'; exit 1 }\n$a = @()\nif ($env:PLUGIN_DEVICE) { $a += @('-s', $env:PLUGIN_DEVICE) }\n$a += @('install', '-r', $env:PLUGIN_APK)\n& $adb @a\nexit $LASTEXITCODE\n"
+          ]
+        },
+        "env": {
+          "default": {},
+          "windows": {
+            "PLUGIN_SDK": "${setting:sdkPath}",
+            "PLUGIN_DEVICE": "${setting:device}",
+            "PLUGIN_APK": "${input:apkFile}"
+          }
+        },
+        "cwd": "${project:root}",
+        "in": "terminal"
+      },
+      {
+        "id": "install-current-apk",
+        "title": "%command.installCurrentApk%",
+        "shell": false,
+        "command": {
+          "default": "sh",
+          "windows": "powershell"
+        },
+        "args": {
+          "default": [
+            "-c",
+            "resolve_sdk() {\n  if [ -n \"$1\" ] && [ -d \"$1\" ]; then printf '%s' \"$1\"; return; fi\n  if [ -n \"${ANDROID_HOME:-}\" ] && [ -d \"$ANDROID_HOME\" ]; then printf '%s' \"$ANDROID_HOME\"; return; fi\n  if [ -n \"${ANDROID_SDK_ROOT:-}\" ] && [ -d \"$ANDROID_SDK_ROOT\" ]; then printf '%s' \"$ANDROID_SDK_ROOT\"; return; fi\n  if [ -f local.properties ]; then\n    p=$(sed -n 's/^[[:space:]]*sdk\\.dir[[:space:]]*=[[:space:]]*//p' local.properties | head -n 1 | tr -d '\\r' | sed 's/\\\\:/:/g; s/\\\\\\\\/\\\\/g')\n    if [ -n \"$p\" ] && [ -d \"$p\" ]; then printf '%s' \"$p\"; return; fi\n  fi\n  for d in \"$HOME/Library/Android/sdk\" \"$HOME/Android/Sdk\"; do\n    if [ -d \"$d\" ]; then printf '%s' \"$d\"; return; fi\n  done\n}\nresolve_adb() {\n  sdk=$(resolve_sdk \"$1\")\n  if [ -n \"$sdk\" ] && [ -x \"$sdk/platform-tools/adb\" ]; then printf '%s' \"$sdk/platform-tools/adb\"; return; fi\n  command -v adb 2>/dev/null || true\n}\nresolve_emulator() {\n  sdk=$(resolve_sdk \"$1\")\n  if [ -n \"$sdk\" ] && [ -x \"$sdk/emulator/emulator\" ]; then printf '%s' \"$sdk/emulator/emulator\"; return; fi\n  command -v emulator 2>/dev/null || true\n}\nadb_bin=$(resolve_adb \"$1\")\nif [ -z \"$adb_bin\" ]; then echo \"adb not found. Configure Android SDK Path or add platform-tools to PATH.\" >&2; exit 1; fi\ndev=\"$2\"; apk=\"$3\"\nif [ -n \"$dev\" ]; then\n  exec \"$adb_bin\" -s \"$dev\" install -r \"$apk\"\nelse\n  exec \"$adb_bin\" install -r \"$apk\"\nfi\n",
+            "sh",
+            "${setting:sdkPath}",
+            "${setting:device}",
+            "${file:path}"
+          ],
+          "windows": [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "function Resolve-Sdk([string]$s) {\n  if ($s -and (Test-Path -LiteralPath $s -PathType Container)) { return $s }\n  if ($env:ANDROID_HOME -and (Test-Path -LiteralPath $env:ANDROID_HOME -PathType Container)) { return $env:ANDROID_HOME }\n  if ($env:ANDROID_SDK_ROOT -and (Test-Path -LiteralPath $env:ANDROID_SDK_ROOT -PathType Container)) { return $env:ANDROID_SDK_ROOT }\n  if (Test-Path -LiteralPath 'local.properties' -PathType Leaf) {\n    $line = Get-Content -LiteralPath 'local.properties' | Where-Object { $_ -match '^\\s*sdk\\.dir\\s*=' } | Select-Object -First 1\n    if ($line) {\n      $p = ($line -replace '^\\s*sdk\\.dir\\s*=\\s*', '').Trim() -replace '\\\\:', ':' -replace '\\\\\\\\', '\\'\n      if ($p -and (Test-Path -LiteralPath $p -PathType Container)) { return $p }\n    }\n  }\n  $def = Join-Path $env:LOCALAPPDATA 'Android\\Sdk'\n  if ($def -and (Test-Path -LiteralPath $def -PathType Container)) { return $def }\n  return ''\n}\nfunction Resolve-Adb([string]$s) {\n  $sdk = Resolve-Sdk $s\n  if ($sdk) {\n    $c = Join-Path $sdk 'platform-tools\\adb.exe'\n    if (Test-Path -LiteralPath $c -PathType Leaf) { return $c }\n  }\n  $cmd = Get-Command adb -ErrorAction SilentlyContinue\n  if ($cmd) { return $cmd.Source }\n  return ''\n}\nfunction Resolve-Emulator([string]$s) {\n  $sdk = Resolve-Sdk $s\n  if ($sdk) {\n    $c = Join-Path $sdk 'emulator\\emulator.exe'\n    if (Test-Path -LiteralPath $c -PathType Leaf) { return $c }\n  }\n  $cmd = Get-Command emulator -ErrorAction SilentlyContinue\n  if ($cmd) { return $cmd.Source }\n  return ''\n}\n$adb = Resolve-Adb $env:PLUGIN_SDK\nif (-not $adb) { Write-Error 'adb not found. Configure Android SDK Path or add platform-tools to PATH.'; exit 1 }\n$a = @()\nif ($env:PLUGIN_DEVICE) { $a += @('-s', $env:PLUGIN_DEVICE) }\n$a += @('install', '-r', $env:PLUGIN_APK)\n& $adb @a\nexit $LASTEXITCODE\n"
+          ]
+        },
+        "env": {
+          "default": {},
+          "windows": {
+            "PLUGIN_SDK": "${setting:sdkPath}",
+            "PLUGIN_DEVICE": "${setting:device}",
+            "PLUGIN_APK": "${file:path}"
+          }
+        },
+        "cwd": "${project:root}",
+        "in": "terminal",
+        "when": {
+          "extensions": [
+            "apk"
+          ]
+        }
+      },
+      {
+        "id": "launch-app",
+        "title": "%command.launchApp%",
+        "shell": false,
+        "command": {
+          "default": "sh",
+          "windows": "powershell"
+        },
+        "args": {
+          "default": [
+            "-c",
+            "resolve_sdk() {\n  if [ -n \"$1\" ] && [ -d \"$1\" ]; then printf '%s' \"$1\"; return; fi\n  if [ -n \"${ANDROID_HOME:-}\" ] && [ -d \"$ANDROID_HOME\" ]; then printf '%s' \"$ANDROID_HOME\"; return; fi\n  if [ -n \"${ANDROID_SDK_ROOT:-}\" ] && [ -d \"$ANDROID_SDK_ROOT\" ]; then printf '%s' \"$ANDROID_SDK_ROOT\"; return; fi\n  if [ -f local.properties ]; then\n    p=$(sed -n 's/^[[:space:]]*sdk\\.dir[[:space:]]*=[[:space:]]*//p' local.properties | head -n 1 | tr -d '\\r' | sed 's/\\\\:/:/g; s/\\\\\\\\/\\\\/g')\n    if [ -n \"$p\" ] && [ -d \"$p\" ]; then printf '%s' \"$p\"; return; fi\n  fi\n  for d in \"$HOME/Library/Android/sdk\" \"$HOME/Android/Sdk\"; do\n    if [ -d \"$d\" ]; then printf '%s' \"$d\"; return; fi\n  done\n}\nresolve_adb() {\n  sdk=$(resolve_sdk \"$1\")\n  if [ -n \"$sdk\" ] && [ -x \"$sdk/platform-tools/adb\" ]; then printf '%s' \"$sdk/platform-tools/adb\"; return; fi\n  command -v adb 2>/dev/null || true\n}\nresolve_emulator() {\n  sdk=$(resolve_sdk \"$1\")\n  if [ -n \"$sdk\" ] && [ -x \"$sdk/emulator/emulator\" ]; then printf '%s' \"$sdk/emulator/emulator\"; return; fi\n  command -v emulator 2>/dev/null || true\n}\nresolve_app_id() {\n  if [ -n \"$1\" ]; then printf '%s' \"$1\"; return; fi\n  mod=\"${2:-app}\"\n  mod=$(printf '%s' \"$mod\" | sed 's/^://; s/:/\\//g')\n  for f in \"$mod/build.gradle.kts\" \"$mod/build.gradle\" \"build.gradle.kts\" \"build.gradle\"; do\n    if [ -f \"$f\" ]; then\n      id=$(sed -nE 's/.*applicationId[[:space:]]*[=]?[[:space:]]*[\"'\"'\"']([A-Za-z0-9._-]+)[\"'\"'\"'].*/\\1/p' \"$f\" | head -n 1)\n      if [ -n \"$id\" ]; then printf '%s' \"$id\"; return; fi\n    fi\n  done\n  for f in \"$mod/build.gradle.kts\" \"$mod/build.gradle\"; do\n    if [ -f \"$f\" ]; then\n      id=$(sed -nE 's/.*namespace[[:space:]]*[=]?[[:space:]]*[\"'\"'\"']([A-Za-z0-9._-]+)[\"'\"'\"'].*/\\1/p' \"$f\" | head -n 1)\n      if [ -n \"$id\" ]; then printf '%s' \"$id\"; return; fi\n    fi\n  done\n  for f in \"$mod/src/main/AndroidManifest.xml\" \"src/main/AndroidManifest.xml\"; do\n    if [ -f \"$f\" ]; then\n      id=$(sed -nE 's/.*package[[:space:]]*=[[:space:]]*[\"'\"'\"']([A-Za-z0-9._-]+)[\"'\"'\"'].*/\\1/p' \"$f\" | head -n 1)\n      if [ -n \"$id\" ]; then printf '%s' \"$id\"; return; fi\n    fi\n  done\n}\nadb_bin=$(resolve_adb \"$1\")\nif [ -z \"$adb_bin\" ]; then echo \"adb not found. Configure Android SDK Path or add platform-tools to PATH.\" >&2; exit 1; fi\ndev=\"$2\"; pkg=$(resolve_app_id \"$3\" \"$4\")\nif [ -z \"$pkg\" ]; then echo \"Could not determine Application ID. Please set it in Android plugin settings.\" >&2; exit 1; fi\nset --\nif [ -n \"$dev\" ]; then set -- -s \"$dev\"; fi\n\"$adb_bin\" \"$@\" shell monkey -p \"$pkg\" -c android.intent.category.LAUNCHER 1 >/dev/null && echo \"Launched $pkg\"\n",
+            "sh",
+            "${setting:sdkPath}",
+            "${setting:device}",
+            "${setting:applicationId}",
+            "${setting:module}"
+          ],
+          "windows": [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "function Resolve-Sdk([string]$s) {\n  if ($s -and (Test-Path -LiteralPath $s -PathType Container)) { return $s }\n  if ($env:ANDROID_HOME -and (Test-Path -LiteralPath $env:ANDROID_HOME -PathType Container)) { return $env:ANDROID_HOME }\n  if ($env:ANDROID_SDK_ROOT -and (Test-Path -LiteralPath $env:ANDROID_SDK_ROOT -PathType Container)) { return $env:ANDROID_SDK_ROOT }\n  if (Test-Path -LiteralPath 'local.properties' -PathType Leaf) {\n    $line = Get-Content -LiteralPath 'local.properties' | Where-Object { $_ -match '^\\s*sdk\\.dir\\s*=' } | Select-Object -First 1\n    if ($line) {\n      $p = ($line -replace '^\\s*sdk\\.dir\\s*=\\s*', '').Trim() -replace '\\\\:', ':' -replace '\\\\\\\\', '\\'\n      if ($p -and (Test-Path -LiteralPath $p -PathType Container)) { return $p }\n    }\n  }\n  $def = Join-Path $env:LOCALAPPDATA 'Android\\Sdk'\n  if ($def -and (Test-Path -LiteralPath $def -PathType Container)) { return $def }\n  return ''\n}\nfunction Resolve-Adb([string]$s) {\n  $sdk = Resolve-Sdk $s\n  if ($sdk) {\n    $c = Join-Path $sdk 'platform-tools\\adb.exe'\n    if (Test-Path -LiteralPath $c -PathType Leaf) { return $c }\n  }\n  $cmd = Get-Command adb -ErrorAction SilentlyContinue\n  if ($cmd) { return $cmd.Source }\n  return ''\n}\nfunction Resolve-Emulator([string]$s) {\n  $sdk = Resolve-Sdk $s\n  if ($sdk) {\n    $c = Join-Path $sdk 'emulator\\emulator.exe'\n    if (Test-Path -LiteralPath $c -PathType Leaf) { return $c }\n  }\n  $cmd = Get-Command emulator -ErrorAction SilentlyContinue\n  if ($cmd) { return $cmd.Source }\n  return ''\n}\nfunction Resolve-AppId([string]$id, [string]$mod) {\n  if ($id) { return $id }\n  if (-not $mod) { $mod = 'app' }\n  $dir = ($mod -replace '^:', '') -replace ':', '\\'\n  foreach ($f in @(\"$dir\\build.gradle.kts\", \"$dir\\build.gradle\", 'build.gradle.kts', 'build.gradle')) {\n    if (Test-Path -LiteralPath $f -PathType Leaf) {\n      $m = Select-String -LiteralPath $f -Pattern 'applicationId\\s*=?\\s*[\"'']([A-Za-z0-9._-]+)[\"'']' | Select-Object -First 1\n      if ($m) { return $m.Matches[0].Groups[1].Value }\n    }\n  }\n  foreach ($f in @(\"$dir\\build.gradle.kts\", \"$dir\\build.gradle\")) {\n    if (Test-Path -LiteralPath $f -PathType Leaf) {\n      $m = Select-String -LiteralPath $f -Pattern 'namespace\\s*=?\\s*[\"'']([A-Za-z0-9._-]+)[\"'']' | Select-Object -First 1\n      if ($m) { return $m.Matches[0].Groups[1].Value }\n    }\n  }\n  foreach ($f in @(\"$dir\\src\\main\\AndroidManifest.xml\", 'src\\main\\AndroidManifest.xml')) {\n    if (Test-Path -LiteralPath $f -PathType Leaf) {\n      $m = Select-String -LiteralPath $f -Pattern 'package\\s*=\\s*[\"'']([A-Za-z0-9._-]+)[\"'']' | Select-Object -First 1\n      if ($m) { return $m.Matches[0].Groups[1].Value }\n    }\n  }\n  return ''\n}\n$adb = Resolve-Adb $env:PLUGIN_SDK\nif (-not $adb) { Write-Error 'adb not found. Configure Android SDK Path or add platform-tools to PATH.'; exit 1 }\n$pkg = Resolve-AppId $env:PLUGIN_APP_ID $env:PLUGIN_MODULE\nif (-not $pkg) { Write-Error 'Could not determine Application ID. Please set it in Android plugin settings.'; exit 1 }\n$base = @()\nif ($env:PLUGIN_DEVICE) { $base += @('-s', $env:PLUGIN_DEVICE) }\n& $adb @base shell monkey -p $pkg -c android.intent.category.LAUNCHER 1 | Out-Null; if ($LASTEXITCODE -eq 0) { Write-Output \"Launched $pkg\" }\nexit $LASTEXITCODE\n"
+          ]
+        },
+        "env": {
+          "default": {},
+          "windows": {
+            "PLUGIN_SDK": "${setting:sdkPath}",
+            "PLUGIN_DEVICE": "${setting:device}",
+            "PLUGIN_APP_ID": "${setting:applicationId}",
+            "PLUGIN_MODULE": "${setting:module}"
+          }
+        },
+        "cwd": "${project:root}",
+        "in": "background",
+        "output": "notify"
+      },
+      {
+        "id": "force-stop",
+        "title": "%command.forceStop%",
+        "shell": false,
+        "command": {
+          "default": "sh",
+          "windows": "powershell"
+        },
+        "args": {
+          "default": [
+            "-c",
+            "resolve_sdk() {\n  if [ -n \"$1\" ] && [ -d \"$1\" ]; then printf '%s' \"$1\"; return; fi\n  if [ -n \"${ANDROID_HOME:-}\" ] && [ -d \"$ANDROID_HOME\" ]; then printf '%s' \"$ANDROID_HOME\"; return; fi\n  if [ -n \"${ANDROID_SDK_ROOT:-}\" ] && [ -d \"$ANDROID_SDK_ROOT\" ]; then printf '%s' \"$ANDROID_SDK_ROOT\"; return; fi\n  if [ -f local.properties ]; then\n    p=$(sed -n 's/^[[:space:]]*sdk\\.dir[[:space:]]*=[[:space:]]*//p' local.properties | head -n 1 | tr -d '\\r' | sed 's/\\\\:/:/g; s/\\\\\\\\/\\\\/g')\n    if [ -n \"$p\" ] && [ -d \"$p\" ]; then printf '%s' \"$p\"; return; fi\n  fi\n  for d in \"$HOME/Library/Android/sdk\" \"$HOME/Android/Sdk\"; do\n    if [ -d \"$d\" ]; then printf '%s' \"$d\"; return; fi\n  done\n}\nresolve_adb() {\n  sdk=$(resolve_sdk \"$1\")\n  if [ -n \"$sdk\" ] && [ -x \"$sdk/platform-tools/adb\" ]; then printf '%s' \"$sdk/platform-tools/adb\"; return; fi\n  command -v adb 2>/dev/null || true\n}\nresolve_emulator() {\n  sdk=$(resolve_sdk \"$1\")\n  if [ -n \"$sdk\" ] && [ -x \"$sdk/emulator/emulator\" ]; then printf '%s' \"$sdk/emulator/emulator\"; return; fi\n  command -v emulator 2>/dev/null || true\n}\nresolve_app_id() {\n  if [ -n \"$1\" ]; then printf '%s' \"$1\"; return; fi\n  mod=\"${2:-app}\"\n  mod=$(printf '%s' \"$mod\" | sed 's/^://; s/:/\\//g')\n  for f in \"$mod/build.gradle.kts\" \"$mod/build.gradle\" \"build.gradle.kts\" \"build.gradle\"; do\n    if [ -f \"$f\" ]; then\n      id=$(sed -nE 's/.*applicationId[[:space:]]*[=]?[[:space:]]*[\"'\"'\"']([A-Za-z0-9._-]+)[\"'\"'\"'].*/\\1/p' \"$f\" | head -n 1)\n      if [ -n \"$id\" ]; then printf '%s' \"$id\"; return; fi\n    fi\n  done\n  for f in \"$mod/build.gradle.kts\" \"$mod/build.gradle\"; do\n    if [ -f \"$f\" ]; then\n      id=$(sed -nE 's/.*namespace[[:space:]]*[=]?[[:space:]]*[\"'\"'\"']([A-Za-z0-9._-]+)[\"'\"'\"'].*/\\1/p' \"$f\" | head -n 1)\n      if [ -n \"$id\" ]; then printf '%s' \"$id\"; return; fi\n    fi\n  done\n  for f in \"$mod/src/main/AndroidManifest.xml\" \"src/main/AndroidManifest.xml\"; do\n    if [ -f \"$f\" ]; then\n      id=$(sed -nE 's/.*package[[:space:]]*=[[:space:]]*[\"'\"'\"']([A-Za-z0-9._-]+)[\"'\"'\"'].*/\\1/p' \"$f\" | head -n 1)\n      if [ -n \"$id\" ]; then printf '%s' \"$id\"; return; fi\n    fi\n  done\n}\nadb_bin=$(resolve_adb \"$1\")\nif [ -z \"$adb_bin\" ]; then echo \"adb not found. Configure Android SDK Path or add platform-tools to PATH.\" >&2; exit 1; fi\ndev=\"$2\"; pkg=$(resolve_app_id \"$3\" \"$4\")\nif [ -z \"$pkg\" ]; then echo \"Could not determine Application ID. Please set it in Android plugin settings.\" >&2; exit 1; fi\nset --\nif [ -n \"$dev\" ]; then set -- -s \"$dev\"; fi\n\"$adb_bin\" \"$@\" shell am force-stop \"$pkg\" && echo \"Stopped $pkg\"\n",
+            "sh",
+            "${setting:sdkPath}",
+            "${setting:device}",
+            "${setting:applicationId}",
+            "${setting:module}"
+          ],
+          "windows": [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "function Resolve-Sdk([string]$s) {\n  if ($s -and (Test-Path -LiteralPath $s -PathType Container)) { return $s }\n  if ($env:ANDROID_HOME -and (Test-Path -LiteralPath $env:ANDROID_HOME -PathType Container)) { return $env:ANDROID_HOME }\n  if ($env:ANDROID_SDK_ROOT -and (Test-Path -LiteralPath $env:ANDROID_SDK_ROOT -PathType Container)) { return $env:ANDROID_SDK_ROOT }\n  if (Test-Path -LiteralPath 'local.properties' -PathType Leaf) {\n    $line = Get-Content -LiteralPath 'local.properties' | Where-Object { $_ -match '^\\s*sdk\\.dir\\s*=' } | Select-Object -First 1\n    if ($line) {\n      $p = ($line -replace '^\\s*sdk\\.dir\\s*=\\s*', '').Trim() -replace '\\\\:', ':' -replace '\\\\\\\\', '\\'\n      if ($p -and (Test-Path -LiteralPath $p -PathType Container)) { return $p }\n    }\n  }\n  $def = Join-Path $env:LOCALAPPDATA 'Android\\Sdk'\n  if ($def -and (Test-Path -LiteralPath $def -PathType Container)) { return $def }\n  return ''\n}\nfunction Resolve-Adb([string]$s) {\n  $sdk = Resolve-Sdk $s\n  if ($sdk) {\n    $c = Join-Path $sdk 'platform-tools\\adb.exe'\n    if (Test-Path -LiteralPath $c -PathType Leaf) { return $c }\n  }\n  $cmd = Get-Command adb -ErrorAction SilentlyContinue\n  if ($cmd) { return $cmd.Source }\n  return ''\n}\nfunction Resolve-Emulator([string]$s) {\n  $sdk = Resolve-Sdk $s\n  if ($sdk) {\n    $c = Join-Path $sdk 'emulator\\emulator.exe'\n    if (Test-Path -LiteralPath $c -PathType Leaf) { return $c }\n  }\n  $cmd = Get-Command emulator -ErrorAction SilentlyContinue\n  if ($cmd) { return $cmd.Source }\n  return ''\n}\nfunction Resolve-AppId([string]$id, [string]$mod) {\n  if ($id) { return $id }\n  if (-not $mod) { $mod = 'app' }\n  $dir = ($mod -replace '^:', '') -replace ':', '\\'\n  foreach ($f in @(\"$dir\\build.gradle.kts\", \"$dir\\build.gradle\", 'build.gradle.kts', 'build.gradle')) {\n    if (Test-Path -LiteralPath $f -PathType Leaf) {\n      $m = Select-String -LiteralPath $f -Pattern 'applicationId\\s*=?\\s*[\"'']([A-Za-z0-9._-]+)[\"'']' | Select-Object -First 1\n      if ($m) { return $m.Matches[0].Groups[1].Value }\n    }\n  }\n  foreach ($f in @(\"$dir\\build.gradle.kts\", \"$dir\\build.gradle\")) {\n    if (Test-Path -LiteralPath $f -PathType Leaf) {\n      $m = Select-String -LiteralPath $f -Pattern 'namespace\\s*=?\\s*[\"'']([A-Za-z0-9._-]+)[\"'']' | Select-Object -First 1\n      if ($m) { return $m.Matches[0].Groups[1].Value }\n    }\n  }\n  foreach ($f in @(\"$dir\\src\\main\\AndroidManifest.xml\", 'src\\main\\AndroidManifest.xml')) {\n    if (Test-Path -LiteralPath $f -PathType Leaf) {\n      $m = Select-String -LiteralPath $f -Pattern 'package\\s*=\\s*[\"'']([A-Za-z0-9._-]+)[\"'']' | Select-Object -First 1\n      if ($m) { return $m.Matches[0].Groups[1].Value }\n    }\n  }\n  return ''\n}\n$adb = Resolve-Adb $env:PLUGIN_SDK\nif (-not $adb) { Write-Error 'adb not found. Configure Android SDK Path or add platform-tools to PATH.'; exit 1 }\n$pkg = Resolve-AppId $env:PLUGIN_APP_ID $env:PLUGIN_MODULE\nif (-not $pkg) { Write-Error 'Could not determine Application ID. Please set it in Android plugin settings.'; exit 1 }\n$base = @()\nif ($env:PLUGIN_DEVICE) { $base += @('-s', $env:PLUGIN_DEVICE) }\n& $adb @base shell am force-stop $pkg; if ($LASTEXITCODE -eq 0) { Write-Output \"Stopped $pkg\" }\nexit $LASTEXITCODE\n"
+          ]
+        },
+        "env": {
+          "default": {},
+          "windows": {
+            "PLUGIN_SDK": "${setting:sdkPath}",
+            "PLUGIN_DEVICE": "${setting:device}",
+            "PLUGIN_APP_ID": "${setting:applicationId}",
+            "PLUGIN_MODULE": "${setting:module}"
+          }
+        },
+        "cwd": "${project:root}",
+        "in": "background",
+        "output": "notify"
+      },
+      {
+        "id": "clear-data",
+        "title": "%command.clearData%",
+        "shell": false,
+        "command": {
+          "default": "sh",
+          "windows": "powershell"
+        },
+        "args": {
+          "default": [
+            "-c",
+            "resolve_sdk() {\n  if [ -n \"$1\" ] && [ -d \"$1\" ]; then printf '%s' \"$1\"; return; fi\n  if [ -n \"${ANDROID_HOME:-}\" ] && [ -d \"$ANDROID_HOME\" ]; then printf '%s' \"$ANDROID_HOME\"; return; fi\n  if [ -n \"${ANDROID_SDK_ROOT:-}\" ] && [ -d \"$ANDROID_SDK_ROOT\" ]; then printf '%s' \"$ANDROID_SDK_ROOT\"; return; fi\n  if [ -f local.properties ]; then\n    p=$(sed -n 's/^[[:space:]]*sdk\\.dir[[:space:]]*=[[:space:]]*//p' local.properties | head -n 1 | tr -d '\\r' | sed 's/\\\\:/:/g; s/\\\\\\\\/\\\\/g')\n    if [ -n \"$p\" ] && [ -d \"$p\" ]; then printf '%s' \"$p\"; return; fi\n  fi\n  for d in \"$HOME/Library/Android/sdk\" \"$HOME/Android/Sdk\"; do\n    if [ -d \"$d\" ]; then printf '%s' \"$d\"; return; fi\n  done\n}\nresolve_adb() {\n  sdk=$(resolve_sdk \"$1\")\n  if [ -n \"$sdk\" ] && [ -x \"$sdk/platform-tools/adb\" ]; then printf '%s' \"$sdk/platform-tools/adb\"; return; fi\n  command -v adb 2>/dev/null || true\n}\nresolve_emulator() {\n  sdk=$(resolve_sdk \"$1\")\n  if [ -n \"$sdk\" ] && [ -x \"$sdk/emulator/emulator\" ]; then printf '%s' \"$sdk/emulator/emulator\"; return; fi\n  command -v emulator 2>/dev/null || true\n}\nresolve_app_id() {\n  if [ -n \"$1\" ]; then printf '%s' \"$1\"; return; fi\n  mod=\"${2:-app}\"\n  mod=$(printf '%s' \"$mod\" | sed 's/^://; s/:/\\//g')\n  for f in \"$mod/build.gradle.kts\" \"$mod/build.gradle\" \"build.gradle.kts\" \"build.gradle\"; do\n    if [ -f \"$f\" ]; then\n      id=$(sed -nE 's/.*applicationId[[:space:]]*[=]?[[:space:]]*[\"'\"'\"']([A-Za-z0-9._-]+)[\"'\"'\"'].*/\\1/p' \"$f\" | head -n 1)\n      if [ -n \"$id\" ]; then printf '%s' \"$id\"; return; fi\n    fi\n  done\n  for f in \"$mod/build.gradle.kts\" \"$mod/build.gradle\"; do\n    if [ -f \"$f\" ]; then\n      id=$(sed -nE 's/.*namespace[[:space:]]*[=]?[[:space:]]*[\"'\"'\"']([A-Za-z0-9._-]+)[\"'\"'\"'].*/\\1/p' \"$f\" | head -n 1)\n      if [ -n \"$id\" ]; then printf '%s' \"$id\"; return; fi\n    fi\n  done\n  for f in \"$mod/src/main/AndroidManifest.xml\" \"src/main/AndroidManifest.xml\"; do\n    if [ -f \"$f\" ]; then\n      id=$(sed -nE 's/.*package[[:space:]]*=[[:space:]]*[\"'\"'\"']([A-Za-z0-9._-]+)[\"'\"'\"'].*/\\1/p' \"$f\" | head -n 1)\n      if [ -n \"$id\" ]; then printf '%s' \"$id\"; return; fi\n    fi\n  done\n}\nadb_bin=$(resolve_adb \"$1\")\nif [ -z \"$adb_bin\" ]; then echo \"adb not found. Configure Android SDK Path or add platform-tools to PATH.\" >&2; exit 1; fi\ndev=\"$2\"; pkg=$(resolve_app_id \"$3\" \"$4\")\nif [ -z \"$pkg\" ]; then echo \"Could not determine Application ID. Please set it in Android plugin settings.\" >&2; exit 1; fi\nset --\nif [ -n \"$dev\" ]; then set -- -s \"$dev\"; fi\n\"$adb_bin\" \"$@\" shell pm clear \"$pkg\" && echo \"Cleared data for $pkg\"\n",
+            "sh",
+            "${setting:sdkPath}",
+            "${setting:device}",
+            "${setting:applicationId}",
+            "${setting:module}"
+          ],
+          "windows": [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "function Resolve-Sdk([string]$s) {\n  if ($s -and (Test-Path -LiteralPath $s -PathType Container)) { return $s }\n  if ($env:ANDROID_HOME -and (Test-Path -LiteralPath $env:ANDROID_HOME -PathType Container)) { return $env:ANDROID_HOME }\n  if ($env:ANDROID_SDK_ROOT -and (Test-Path -LiteralPath $env:ANDROID_SDK_ROOT -PathType Container)) { return $env:ANDROID_SDK_ROOT }\n  if (Test-Path -LiteralPath 'local.properties' -PathType Leaf) {\n    $line = Get-Content -LiteralPath 'local.properties' | Where-Object { $_ -match '^\\s*sdk\\.dir\\s*=' } | Select-Object -First 1\n    if ($line) {\n      $p = ($line -replace '^\\s*sdk\\.dir\\s*=\\s*', '').Trim() -replace '\\\\:', ':' -replace '\\\\\\\\', '\\'\n      if ($p -and (Test-Path -LiteralPath $p -PathType Container)) { return $p }\n    }\n  }\n  $def = Join-Path $env:LOCALAPPDATA 'Android\\Sdk'\n  if ($def -and (Test-Path -LiteralPath $def -PathType Container)) { return $def }\n  return ''\n}\nfunction Resolve-Adb([string]$s) {\n  $sdk = Resolve-Sdk $s\n  if ($sdk) {\n    $c = Join-Path $sdk 'platform-tools\\adb.exe'\n    if (Test-Path -LiteralPath $c -PathType Leaf) { return $c }\n  }\n  $cmd = Get-Command adb -ErrorAction SilentlyContinue\n  if ($cmd) { return $cmd.Source }\n  return ''\n}\nfunction Resolve-Emulator([string]$s) {\n  $sdk = Resolve-Sdk $s\n  if ($sdk) {\n    $c = Join-Path $sdk 'emulator\\emulator.exe'\n    if (Test-Path -LiteralPath $c -PathType Leaf) { return $c }\n  }\n  $cmd = Get-Command emulator -ErrorAction SilentlyContinue\n  if ($cmd) { return $cmd.Source }\n  return ''\n}\nfunction Resolve-AppId([string]$id, [string]$mod) {\n  if ($id) { return $id }\n  if (-not $mod) { $mod = 'app' }\n  $dir = ($mod -replace '^:', '') -replace ':', '\\'\n  foreach ($f in @(\"$dir\\build.gradle.kts\", \"$dir\\build.gradle\", 'build.gradle.kts', 'build.gradle')) {\n    if (Test-Path -LiteralPath $f -PathType Leaf) {\n      $m = Select-String -LiteralPath $f -Pattern 'applicationId\\s*=?\\s*[\"'']([A-Za-z0-9._-]+)[\"'']' | Select-Object -First 1\n      if ($m) { return $m.Matches[0].Groups[1].Value }\n    }\n  }\n  foreach ($f in @(\"$dir\\build.gradle.kts\", \"$dir\\build.gradle\")) {\n    if (Test-Path -LiteralPath $f -PathType Leaf) {\n      $m = Select-String -LiteralPath $f -Pattern 'namespace\\s*=?\\s*[\"'']([A-Za-z0-9._-]+)[\"'']' | Select-Object -First 1\n      if ($m) { return $m.Matches[0].Groups[1].Value }\n    }\n  }\n  foreach ($f in @(\"$dir\\src\\main\\AndroidManifest.xml\", 'src\\main\\AndroidManifest.xml')) {\n    if (Test-Path -LiteralPath $f -PathType Leaf) {\n      $m = Select-String -LiteralPath $f -Pattern 'package\\s*=\\s*[\"'']([A-Za-z0-9._-]+)[\"'']' | Select-Object -First 1\n      if ($m) { return $m.Matches[0].Groups[1].Value }\n    }\n  }\n  return ''\n}\n$adb = Resolve-Adb $env:PLUGIN_SDK\nif (-not $adb) { Write-Error 'adb not found. Configure Android SDK Path or add platform-tools to PATH.'; exit 1 }\n$pkg = Resolve-AppId $env:PLUGIN_APP_ID $env:PLUGIN_MODULE\nif (-not $pkg) { Write-Error 'Could not determine Application ID. Please set it in Android plugin settings.'; exit 1 }\n$base = @()\nif ($env:PLUGIN_DEVICE) { $base += @('-s', $env:PLUGIN_DEVICE) }\n& $adb @base shell pm clear $pkg; if ($LASTEXITCODE -eq 0) { Write-Output \"Cleared data for $pkg\" }\nexit $LASTEXITCODE\n"
+          ]
+        },
+        "env": {
+          "default": {},
+          "windows": {
+            "PLUGIN_SDK": "${setting:sdkPath}",
+            "PLUGIN_DEVICE": "${setting:device}",
+            "PLUGIN_APP_ID": "${setting:applicationId}",
+            "PLUGIN_MODULE": "${setting:module}"
+          }
+        },
+        "cwd": "${project:root}",
+        "in": "background",
+        "output": "notify",
+        "confirm": "%command.clearData.confirm%"
+      },
+      {
+        "id": "uninstall-app",
+        "title": "%command.uninstallApp%",
+        "shell": false,
+        "command": {
+          "default": "sh",
+          "windows": "powershell"
+        },
+        "args": {
+          "default": [
+            "-c",
+            "resolve_sdk() {\n  if [ -n \"$1\" ] && [ -d \"$1\" ]; then printf '%s' \"$1\"; return; fi\n  if [ -n \"${ANDROID_HOME:-}\" ] && [ -d \"$ANDROID_HOME\" ]; then printf '%s' \"$ANDROID_HOME\"; return; fi\n  if [ -n \"${ANDROID_SDK_ROOT:-}\" ] && [ -d \"$ANDROID_SDK_ROOT\" ]; then printf '%s' \"$ANDROID_SDK_ROOT\"; return; fi\n  if [ -f local.properties ]; then\n    p=$(sed -n 's/^[[:space:]]*sdk\\.dir[[:space:]]*=[[:space:]]*//p' local.properties | head -n 1 | tr -d '\\r' | sed 's/\\\\:/:/g; s/\\\\\\\\/\\\\/g')\n    if [ -n \"$p\" ] && [ -d \"$p\" ]; then printf '%s' \"$p\"; return; fi\n  fi\n  for d in \"$HOME/Library/Android/sdk\" \"$HOME/Android/Sdk\"; do\n    if [ -d \"$d\" ]; then printf '%s' \"$d\"; return; fi\n  done\n}\nresolve_adb() {\n  sdk=$(resolve_sdk \"$1\")\n  if [ -n \"$sdk\" ] && [ -x \"$sdk/platform-tools/adb\" ]; then printf '%s' \"$sdk/platform-tools/adb\"; return; fi\n  command -v adb 2>/dev/null || true\n}\nresolve_emulator() {\n  sdk=$(resolve_sdk \"$1\")\n  if [ -n \"$sdk\" ] && [ -x \"$sdk/emulator/emulator\" ]; then printf '%s' \"$sdk/emulator/emulator\"; return; fi\n  command -v emulator 2>/dev/null || true\n}\nresolve_app_id() {\n  if [ -n \"$1\" ]; then printf '%s' \"$1\"; return; fi\n  mod=\"${2:-app}\"\n  mod=$(printf '%s' \"$mod\" | sed 's/^://; s/:/\\//g')\n  for f in \"$mod/build.gradle.kts\" \"$mod/build.gradle\" \"build.gradle.kts\" \"build.gradle\"; do\n    if [ -f \"$f\" ]; then\n      id=$(sed -nE 's/.*applicationId[[:space:]]*[=]?[[:space:]]*[\"'\"'\"']([A-Za-z0-9._-]+)[\"'\"'\"'].*/\\1/p' \"$f\" | head -n 1)\n      if [ -n \"$id\" ]; then printf '%s' \"$id\"; return; fi\n    fi\n  done\n  for f in \"$mod/build.gradle.kts\" \"$mod/build.gradle\"; do\n    if [ -f \"$f\" ]; then\n      id=$(sed -nE 's/.*namespace[[:space:]]*[=]?[[:space:]]*[\"'\"'\"']([A-Za-z0-9._-]+)[\"'\"'\"'].*/\\1/p' \"$f\" | head -n 1)\n      if [ -n \"$id\" ]; then printf '%s' \"$id\"; return; fi\n    fi\n  done\n  for f in \"$mod/src/main/AndroidManifest.xml\" \"src/main/AndroidManifest.xml\"; do\n    if [ -f \"$f\" ]; then\n      id=$(sed -nE 's/.*package[[:space:]]*=[[:space:]]*[\"'\"'\"']([A-Za-z0-9._-]+)[\"'\"'\"'].*/\\1/p' \"$f\" | head -n 1)\n      if [ -n \"$id\" ]; then printf '%s' \"$id\"; return; fi\n    fi\n  done\n}\nadb_bin=$(resolve_adb \"$1\")\nif [ -z \"$adb_bin\" ]; then echo \"adb not found. Configure Android SDK Path or add platform-tools to PATH.\" >&2; exit 1; fi\ndev=\"$2\"; pkg=$(resolve_app_id \"$3\" \"$4\")\nif [ -z \"$pkg\" ]; then echo \"Could not determine Application ID. Please set it in Android plugin settings.\" >&2; exit 1; fi\nset --\nif [ -n \"$dev\" ]; then set -- -s \"$dev\"; fi\n\"$adb_bin\" \"$@\" uninstall \"$pkg\" && echo \"Uninstalled $pkg\"\n",
+            "sh",
+            "${setting:sdkPath}",
+            "${setting:device}",
+            "${setting:applicationId}",
+            "${setting:module}"
+          ],
+          "windows": [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "function Resolve-Sdk([string]$s) {\n  if ($s -and (Test-Path -LiteralPath $s -PathType Container)) { return $s }\n  if ($env:ANDROID_HOME -and (Test-Path -LiteralPath $env:ANDROID_HOME -PathType Container)) { return $env:ANDROID_HOME }\n  if ($env:ANDROID_SDK_ROOT -and (Test-Path -LiteralPath $env:ANDROID_SDK_ROOT -PathType Container)) { return $env:ANDROID_SDK_ROOT }\n  if (Test-Path -LiteralPath 'local.properties' -PathType Leaf) {\n    $line = Get-Content -LiteralPath 'local.properties' | Where-Object { $_ -match '^\\s*sdk\\.dir\\s*=' } | Select-Object -First 1\n    if ($line) {\n      $p = ($line -replace '^\\s*sdk\\.dir\\s*=\\s*', '').Trim() -replace '\\\\:', ':' -replace '\\\\\\\\', '\\'\n      if ($p -and (Test-Path -LiteralPath $p -PathType Container)) { return $p }\n    }\n  }\n  $def = Join-Path $env:LOCALAPPDATA 'Android\\Sdk'\n  if ($def -and (Test-Path -LiteralPath $def -PathType Container)) { return $def }\n  return ''\n}\nfunction Resolve-Adb([string]$s) {\n  $sdk = Resolve-Sdk $s\n  if ($sdk) {\n    $c = Join-Path $sdk 'platform-tools\\adb.exe'\n    if (Test-Path -LiteralPath $c -PathType Leaf) { return $c }\n  }\n  $cmd = Get-Command adb -ErrorAction SilentlyContinue\n  if ($cmd) { return $cmd.Source }\n  return ''\n}\nfunction Resolve-Emulator([string]$s) {\n  $sdk = Resolve-Sdk $s\n  if ($sdk) {\n    $c = Join-Path $sdk 'emulator\\emulator.exe'\n    if (Test-Path -LiteralPath $c -PathType Leaf) { return $c }\n  }\n  $cmd = Get-Command emulator -ErrorAction SilentlyContinue\n  if ($cmd) { return $cmd.Source }\n  return ''\n}\nfunction Resolve-AppId([string]$id, [string]$mod) {\n  if ($id) { return $id }\n  if (-not $mod) { $mod = 'app' }\n  $dir = ($mod -replace '^:', '') -replace ':', '\\'\n  foreach ($f in @(\"$dir\\build.gradle.kts\", \"$dir\\build.gradle\", 'build.gradle.kts', 'build.gradle')) {\n    if (Test-Path -LiteralPath $f -PathType Leaf) {\n      $m = Select-String -LiteralPath $f -Pattern 'applicationId\\s*=?\\s*[\"'']([A-Za-z0-9._-]+)[\"'']' | Select-Object -First 1\n      if ($m) { return $m.Matches[0].Groups[1].Value }\n    }\n  }\n  foreach ($f in @(\"$dir\\build.gradle.kts\", \"$dir\\build.gradle\")) {\n    if (Test-Path -LiteralPath $f -PathType Leaf) {\n      $m = Select-String -LiteralPath $f -Pattern 'namespace\\s*=?\\s*[\"'']([A-Za-z0-9._-]+)[\"'']' | Select-Object -First 1\n      if ($m) { return $m.Matches[0].Groups[1].Value }\n    }\n  }\n  foreach ($f in @(\"$dir\\src\\main\\AndroidManifest.xml\", 'src\\main\\AndroidManifest.xml')) {\n    if (Test-Path -LiteralPath $f -PathType Leaf) {\n      $m = Select-String -LiteralPath $f -Pattern 'package\\s*=\\s*[\"'']([A-Za-z0-9._-]+)[\"'']' | Select-Object -First 1\n      if ($m) { return $m.Matches[0].Groups[1].Value }\n    }\n  }\n  return ''\n}\n$adb = Resolve-Adb $env:PLUGIN_SDK\nif (-not $adb) { Write-Error 'adb not found. Configure Android SDK Path or add platform-tools to PATH.'; exit 1 }\n$pkg = Resolve-AppId $env:PLUGIN_APP_ID $env:PLUGIN_MODULE\nif (-not $pkg) { Write-Error 'Could not determine Application ID. Please set it in Android plugin settings.'; exit 1 }\n$base = @()\nif ($env:PLUGIN_DEVICE) { $base += @('-s', $env:PLUGIN_DEVICE) }\n& $adb @base uninstall $pkg; if ($LASTEXITCODE -eq 0) { Write-Output \"Uninstalled $pkg\" }\nexit $LASTEXITCODE\n"
+          ]
+        },
+        "env": {
+          "default": {},
+          "windows": {
+            "PLUGIN_SDK": "${setting:sdkPath}",
+            "PLUGIN_DEVICE": "${setting:device}",
+            "PLUGIN_APP_ID": "${setting:applicationId}",
+            "PLUGIN_MODULE": "${setting:module}"
+          }
+        },
+        "cwd": "${project:root}",
+        "in": "background",
+        "output": "notify",
+        "confirm": "%command.uninstallApp.confirm%"
+      },
+      {
+        "id": "screenshot",
+        "title": "%command.screenshot%",
+        "shell": false,
+        "command": {
+          "default": "sh",
+          "windows": "powershell"
+        },
+        "args": {
+          "default": [
+            "-c",
+            "resolve_sdk() {\n  if [ -n \"$1\" ] && [ -d \"$1\" ]; then printf '%s' \"$1\"; return; fi\n  if [ -n \"${ANDROID_HOME:-}\" ] && [ -d \"$ANDROID_HOME\" ]; then printf '%s' \"$ANDROID_HOME\"; return; fi\n  if [ -n \"${ANDROID_SDK_ROOT:-}\" ] && [ -d \"$ANDROID_SDK_ROOT\" ]; then printf '%s' \"$ANDROID_SDK_ROOT\"; return; fi\n  if [ -f local.properties ]; then\n    p=$(sed -n 's/^[[:space:]]*sdk\\.dir[[:space:]]*=[[:space:]]*//p' local.properties | head -n 1 | tr -d '\\r' | sed 's/\\\\:/:/g; s/\\\\\\\\/\\\\/g')\n    if [ -n \"$p\" ] && [ -d \"$p\" ]; then printf '%s' \"$p\"; return; fi\n  fi\n  for d in \"$HOME/Library/Android/sdk\" \"$HOME/Android/Sdk\"; do\n    if [ -d \"$d\" ]; then printf '%s' \"$d\"; return; fi\n  done\n}\nresolve_adb() {\n  sdk=$(resolve_sdk \"$1\")\n  if [ -n \"$sdk\" ] && [ -x \"$sdk/platform-tools/adb\" ]; then printf '%s' \"$sdk/platform-tools/adb\"; return; fi\n  command -v adb 2>/dev/null || true\n}\nresolve_emulator() {\n  sdk=$(resolve_sdk \"$1\")\n  if [ -n \"$sdk\" ] && [ -x \"$sdk/emulator/emulator\" ]; then printf '%s' \"$sdk/emulator/emulator\"; return; fi\n  command -v emulator 2>/dev/null || true\n}\nadb_bin=$(resolve_adb \"$1\")\nif [ -z \"$adb_bin\" ]; then echo \"adb not found. Configure Android SDK Path or add platform-tools to PATH.\" >&2; exit 1; fi\ndev=\"$2\"; out=\"$3\"\nset --\nif [ -n \"$dev\" ]; then set -- -s \"$dev\"; fi\n\"$adb_bin\" \"$@\" exec-out screencap -p > \"$out\" || exit $?\necho \"Saved screenshot to $out\"\n",
+            "sh",
+            "${setting:sdkPath}",
+            "${setting:device}",
+            "${input:screenshotFile}"
+          ],
+          "windows": [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "function Resolve-Sdk([string]$s) {\n  if ($s -and (Test-Path -LiteralPath $s -PathType Container)) { return $s }\n  if ($env:ANDROID_HOME -and (Test-Path -LiteralPath $env:ANDROID_HOME -PathType Container)) { return $env:ANDROID_HOME }\n  if ($env:ANDROID_SDK_ROOT -and (Test-Path -LiteralPath $env:ANDROID_SDK_ROOT -PathType Container)) { return $env:ANDROID_SDK_ROOT }\n  if (Test-Path -LiteralPath 'local.properties' -PathType Leaf) {\n    $line = Get-Content -LiteralPath 'local.properties' | Where-Object { $_ -match '^\\s*sdk\\.dir\\s*=' } | Select-Object -First 1\n    if ($line) {\n      $p = ($line -replace '^\\s*sdk\\.dir\\s*=\\s*', '').Trim() -replace '\\\\:', ':' -replace '\\\\\\\\', '\\'\n      if ($p -and (Test-Path -LiteralPath $p -PathType Container)) { return $p }\n    }\n  }\n  $def = Join-Path $env:LOCALAPPDATA 'Android\\Sdk'\n  if ($def -and (Test-Path -LiteralPath $def -PathType Container)) { return $def }\n  return ''\n}\nfunction Resolve-Adb([string]$s) {\n  $sdk = Resolve-Sdk $s\n  if ($sdk) {\n    $c = Join-Path $sdk 'platform-tools\\adb.exe'\n    if (Test-Path -LiteralPath $c -PathType Leaf) { return $c }\n  }\n  $cmd = Get-Command adb -ErrorAction SilentlyContinue\n  if ($cmd) { return $cmd.Source }\n  return ''\n}\nfunction Resolve-Emulator([string]$s) {\n  $sdk = Resolve-Sdk $s\n  if ($sdk) {\n    $c = Join-Path $sdk 'emulator\\emulator.exe'\n    if (Test-Path -LiteralPath $c -PathType Leaf) { return $c }\n  }\n  $cmd = Get-Command emulator -ErrorAction SilentlyContinue\n  if ($cmd) { return $cmd.Source }\n  return ''\n}\n$adb = Resolve-Adb $env:PLUGIN_SDK\nif (-not $adb) { Write-Error 'adb not found. Configure Android SDK Path or add platform-tools to PATH.'; exit 1 }\n$base = @()\nif ($env:PLUGIN_DEVICE) { $base += @('-s', $env:PLUGIN_DEVICE) }\n$tmp = '/sdcard/.winc_android_screenshot.png'\n& $adb @base shell screencap -p $tmp\nif ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\n& $adb @base pull $tmp $env:PLUGIN_OUT | Out-Null\n$rc = $LASTEXITCODE\n& $adb @base shell rm -f $tmp | Out-Null\nif ($rc -eq 0) { Write-Output \"Saved screenshot to $env:PLUGIN_OUT\" }\nexit $rc\n"
+          ]
+        },
+        "env": {
+          "default": {},
+          "windows": {
+            "PLUGIN_SDK": "${setting:sdkPath}",
+            "PLUGIN_DEVICE": "${setting:device}",
+            "PLUGIN_OUT": "${input:screenshotFile}"
+          }
+        },
+        "cwd": "${project:root}",
+        "in": "background",
+        "output": "notify"
+      },
+      {
+        "id": "top-activity",
+        "title": "%command.topActivity%",
+        "shell": false,
+        "command": {
+          "default": "sh",
+          "windows": "powershell"
+        },
+        "args": {
+          "default": [
+            "-c",
+            "resolve_sdk() {\n  if [ -n \"$1\" ] && [ -d \"$1\" ]; then printf '%s' \"$1\"; return; fi\n  if [ -n \"${ANDROID_HOME:-}\" ] && [ -d \"$ANDROID_HOME\" ]; then printf '%s' \"$ANDROID_HOME\"; return; fi\n  if [ -n \"${ANDROID_SDK_ROOT:-}\" ] && [ -d \"$ANDROID_SDK_ROOT\" ]; then printf '%s' \"$ANDROID_SDK_ROOT\"; return; fi\n  if [ -f local.properties ]; then\n    p=$(sed -n 's/^[[:space:]]*sdk\\.dir[[:space:]]*=[[:space:]]*//p' local.properties | head -n 1 | tr -d '\\r' | sed 's/\\\\:/:/g; s/\\\\\\\\/\\\\/g')\n    if [ -n \"$p\" ] && [ -d \"$p\" ]; then printf '%s' \"$p\"; return; fi\n  fi\n  for d in \"$HOME/Library/Android/sdk\" \"$HOME/Android/Sdk\"; do\n    if [ -d \"$d\" ]; then printf '%s' \"$d\"; return; fi\n  done\n}\nresolve_adb() {\n  sdk=$(resolve_sdk \"$1\")\n  if [ -n \"$sdk\" ] && [ -x \"$sdk/platform-tools/adb\" ]; then printf '%s' \"$sdk/platform-tools/adb\"; return; fi\n  command -v adb 2>/dev/null || true\n}\nresolve_emulator() {\n  sdk=$(resolve_sdk \"$1\")\n  if [ -n \"$sdk\" ] && [ -x \"$sdk/emulator/emulator\" ]; then printf '%s' \"$sdk/emulator/emulator\"; return; fi\n  command -v emulator 2>/dev/null || true\n}\nadb_bin=$(resolve_adb \"$1\")\nif [ -z \"$adb_bin\" ]; then echo \"adb not found. Configure Android SDK Path or add platform-tools to PATH.\" >&2; exit 1; fi\ndev=\"$2\"\nset --\nif [ -n \"$dev\" ]; then set -- -s \"$dev\"; fi\nout=$(\"$adb_bin\" \"$@\" shell dumpsys activity activities 2>/dev/null | grep -E \"mResumedActivity|topResumedActivity|ResumedActivity\" | head -n 5 || true)\nif [ -n \"$out\" ]; then\n  printf '%s\\n' \"$out\"\nelse\n  \"$adb_bin\" \"$@\" shell dumpsys window 2>/dev/null | grep -E \"mCurrentFocus|mFocusedApp\" | head -n 5\nfi\n",
+            "sh",
+            "${setting:sdkPath}",
+            "${setting:device}"
+          ],
+          "windows": [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "function Resolve-Sdk([string]$s) {\n  if ($s -and (Test-Path -LiteralPath $s -PathType Container)) { return $s }\n  if ($env:ANDROID_HOME -and (Test-Path -LiteralPath $env:ANDROID_HOME -PathType Container)) { return $env:ANDROID_HOME }\n  if ($env:ANDROID_SDK_ROOT -and (Test-Path -LiteralPath $env:ANDROID_SDK_ROOT -PathType Container)) { return $env:ANDROID_SDK_ROOT }\n  if (Test-Path -LiteralPath 'local.properties' -PathType Leaf) {\n    $line = Get-Content -LiteralPath 'local.properties' | Where-Object { $_ -match '^\\s*sdk\\.dir\\s*=' } | Select-Object -First 1\n    if ($line) {\n      $p = ($line -replace '^\\s*sdk\\.dir\\s*=\\s*', '').Trim() -replace '\\\\:', ':' -replace '\\\\\\\\', '\\'\n      if ($p -and (Test-Path -LiteralPath $p -PathType Container)) { return $p }\n    }\n  }\n  $def = Join-Path $env:LOCALAPPDATA 'Android\\Sdk'\n  if ($def -and (Test-Path -LiteralPath $def -PathType Container)) { return $def }\n  return ''\n}\nfunction Resolve-Adb([string]$s) {\n  $sdk = Resolve-Sdk $s\n  if ($sdk) {\n    $c = Join-Path $sdk 'platform-tools\\adb.exe'\n    if (Test-Path -LiteralPath $c -PathType Leaf) { return $c }\n  }\n  $cmd = Get-Command adb -ErrorAction SilentlyContinue\n  if ($cmd) { return $cmd.Source }\n  return ''\n}\nfunction Resolve-Emulator([string]$s) {\n  $sdk = Resolve-Sdk $s\n  if ($sdk) {\n    $c = Join-Path $sdk 'emulator\\emulator.exe'\n    if (Test-Path -LiteralPath $c -PathType Leaf) { return $c }\n  }\n  $cmd = Get-Command emulator -ErrorAction SilentlyContinue\n  if ($cmd) { return $cmd.Source }\n  return ''\n}\n$adb = Resolve-Adb $env:PLUGIN_SDK\nif (-not $adb) { Write-Error 'adb not found. Configure Android SDK Path or add platform-tools to PATH.'; exit 1 }\n$base = @()\nif ($env:PLUGIN_DEVICE) { $base += @('-s', $env:PLUGIN_DEVICE) }\n$lines = & $adb @base shell dumpsys activity activities 2>$null | Select-String -Pattern 'mResumedActivity|topResumedActivity|ResumedActivity' | Select-Object -First 5\nif ($lines) { $lines | ForEach-Object { $_.Line } } else { & $adb @base shell dumpsys window 2>$null | Select-String -Pattern 'mCurrentFocus|mFocusedApp' | Select-Object -First 5 | ForEach-Object { $_.Line } }\nexit 0\n"
+          ]
+        },
+        "env": {
+          "default": {},
+          "windows": {
+            "PLUGIN_SDK": "${setting:sdkPath}",
+            "PLUGIN_DEVICE": "${setting:device}"
+          }
+        },
+        "cwd": "${project:root}",
+        "in": "background",
+        "output": "popup"
+      },
+      {
+        "id": "emulator-start",
+        "title": "%command.emulatorStart%",
+        "shell": false,
+        "command": {
+          "default": "sh",
+          "windows": "powershell"
+        },
+        "args": {
+          "default": [
+            "-c",
+            "resolve_sdk() {\n  if [ -n \"$1\" ] && [ -d \"$1\" ]; then printf '%s' \"$1\"; return; fi\n  if [ -n \"${ANDROID_HOME:-}\" ] && [ -d \"$ANDROID_HOME\" ]; then printf '%s' \"$ANDROID_HOME\"; return; fi\n  if [ -n \"${ANDROID_SDK_ROOT:-}\" ] && [ -d \"$ANDROID_SDK_ROOT\" ]; then printf '%s' \"$ANDROID_SDK_ROOT\"; return; fi\n  if [ -f local.properties ]; then\n    p=$(sed -n 's/^[[:space:]]*sdk\\.dir[[:space:]]*=[[:space:]]*//p' local.properties | head -n 1 | tr -d '\\r' | sed 's/\\\\:/:/g; s/\\\\\\\\/\\\\/g')\n    if [ -n \"$p\" ] && [ -d \"$p\" ]; then printf '%s' \"$p\"; return; fi\n  fi\n  for d in \"$HOME/Library/Android/sdk\" \"$HOME/Android/Sdk\"; do\n    if [ -d \"$d\" ]; then printf '%s' \"$d\"; return; fi\n  done\n}\nresolve_adb() {\n  sdk=$(resolve_sdk \"$1\")\n  if [ -n \"$sdk\" ] && [ -x \"$sdk/platform-tools/adb\" ]; then printf '%s' \"$sdk/platform-tools/adb\"; return; fi\n  command -v adb 2>/dev/null || true\n}\nresolve_emulator() {\n  sdk=$(resolve_sdk \"$1\")\n  if [ -n \"$sdk\" ] && [ -x \"$sdk/emulator/emulator\" ]; then printf '%s' \"$sdk/emulator/emulator\"; return; fi\n  command -v emulator 2>/dev/null || true\n}\nemu_bin=$(resolve_emulator \"$1\")\nif [ -z \"$emu_bin\" ]; then echo \"emulator not found. Configure Android SDK Path or install Android Emulator.\" >&2; exit 1; fi\navd=\"$2\"\nif [ -z \"$avd\" ]; then echo \"No AVD selected.\" >&2; exit 1; fi\nnohup \"$emu_bin\" -avd \"$avd\"  >/dev/null 2>&1 </dev/null &\necho \"Starting emulator: $avd\"\n",
+            "sh",
+            "${setting:sdkPath}",
+            "${input:avdName}"
+          ],
+          "windows": [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "function Resolve-Sdk([string]$s) {\n  if ($s -and (Test-Path -LiteralPath $s -PathType Container)) { return $s }\n  if ($env:ANDROID_HOME -and (Test-Path -LiteralPath $env:ANDROID_HOME -PathType Container)) { return $env:ANDROID_HOME }\n  if ($env:ANDROID_SDK_ROOT -and (Test-Path -LiteralPath $env:ANDROID_SDK_ROOT -PathType Container)) { return $env:ANDROID_SDK_ROOT }\n  if (Test-Path -LiteralPath 'local.properties' -PathType Leaf) {\n    $line = Get-Content -LiteralPath 'local.properties' | Where-Object { $_ -match '^\\s*sdk\\.dir\\s*=' } | Select-Object -First 1\n    if ($line) {\n      $p = ($line -replace '^\\s*sdk\\.dir\\s*=\\s*', '').Trim() -replace '\\\\:', ':' -replace '\\\\\\\\', '\\'\n      if ($p -and (Test-Path -LiteralPath $p -PathType Container)) { return $p }\n    }\n  }\n  $def = Join-Path $env:LOCALAPPDATA 'Android\\Sdk'\n  if ($def -and (Test-Path -LiteralPath $def -PathType Container)) { return $def }\n  return ''\n}\nfunction Resolve-Adb([string]$s) {\n  $sdk = Resolve-Sdk $s\n  if ($sdk) {\n    $c = Join-Path $sdk 'platform-tools\\adb.exe'\n    if (Test-Path -LiteralPath $c -PathType Leaf) { return $c }\n  }\n  $cmd = Get-Command adb -ErrorAction SilentlyContinue\n  if ($cmd) { return $cmd.Source }\n  return ''\n}\nfunction Resolve-Emulator([string]$s) {\n  $sdk = Resolve-Sdk $s\n  if ($sdk) {\n    $c = Join-Path $sdk 'emulator\\emulator.exe'\n    if (Test-Path -LiteralPath $c -PathType Leaf) { return $c }\n  }\n  $cmd = Get-Command emulator -ErrorAction SilentlyContinue\n  if ($cmd) { return $cmd.Source }\n  return ''\n}\n$emu = Resolve-Emulator $env:PLUGIN_SDK\nif (-not $emu) { Write-Error 'emulator not found. Configure Android SDK Path or install Android Emulator.'; exit 1 }\n$avd = $env:PLUGIN_AVD\nif (-not $avd) { Write-Error 'No AVD selected.'; exit 1 }\nStart-Process -FilePath $emu -ArgumentList @('-avd', $avd) | Out-Null\nWrite-Output \"Starting emulator: $avd\"\n"
+          ]
+        },
+        "env": {
+          "default": {},
+          "windows": {
+            "PLUGIN_SDK": "${setting:sdkPath}",
+            "PLUGIN_AVD": "${input:avdName}"
+          }
+        },
+        "cwd": "${project:root}",
+        "in": "background",
+        "output": "notify"
+      },
+      {
+        "id": "emulator-cold-boot",
+        "title": "%command.emulatorColdBoot%",
+        "shell": false,
+        "command": {
+          "default": "sh",
+          "windows": "powershell"
+        },
+        "args": {
+          "default": [
+            "-c",
+            "resolve_sdk() {\n  if [ -n \"$1\" ] && [ -d \"$1\" ]; then printf '%s' \"$1\"; return; fi\n  if [ -n \"${ANDROID_HOME:-}\" ] && [ -d \"$ANDROID_HOME\" ]; then printf '%s' \"$ANDROID_HOME\"; return; fi\n  if [ -n \"${ANDROID_SDK_ROOT:-}\" ] && [ -d \"$ANDROID_SDK_ROOT\" ]; then printf '%s' \"$ANDROID_SDK_ROOT\"; return; fi\n  if [ -f local.properties ]; then\n    p=$(sed -n 's/^[[:space:]]*sdk\\.dir[[:space:]]*=[[:space:]]*//p' local.properties | head -n 1 | tr -d '\\r' | sed 's/\\\\:/:/g; s/\\\\\\\\/\\\\/g')\n    if [ -n \"$p\" ] && [ -d \"$p\" ]; then printf '%s' \"$p\"; return; fi\n  fi\n  for d in \"$HOME/Library/Android/sdk\" \"$HOME/Android/Sdk\"; do\n    if [ -d \"$d\" ]; then printf '%s' \"$d\"; return; fi\n  done\n}\nresolve_adb() {\n  sdk=$(resolve_sdk \"$1\")\n  if [ -n \"$sdk\" ] && [ -x \"$sdk/platform-tools/adb\" ]; then printf '%s' \"$sdk/platform-tools/adb\"; return; fi\n  command -v adb 2>/dev/null || true\n}\nresolve_emulator() {\n  sdk=$(resolve_sdk \"$1\")\n  if [ -n \"$sdk\" ] && [ -x \"$sdk/emulator/emulator\" ]; then printf '%s' \"$sdk/emulator/emulator\"; return; fi\n  command -v emulator 2>/dev/null || true\n}\nemu_bin=$(resolve_emulator \"$1\")\nif [ -z \"$emu_bin\" ]; then echo \"emulator not found. Configure Android SDK Path or install Android Emulator.\" >&2; exit 1; fi\navd=\"$2\"\nif [ -z \"$avd\" ]; then echo \"No AVD selected.\" >&2; exit 1; fi\nnohup \"$emu_bin\" -avd \"$avd\" -no-snapshot-load >/dev/null 2>&1 </dev/null &\necho \"Cold booting emulator: $avd\"\n",
+            "sh",
+            "${setting:sdkPath}",
+            "${input:avdName}"
+          ],
+          "windows": [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "function Resolve-Sdk([string]$s) {\n  if ($s -and (Test-Path -LiteralPath $s -PathType Container)) { return $s }\n  if ($env:ANDROID_HOME -and (Test-Path -LiteralPath $env:ANDROID_HOME -PathType Container)) { return $env:ANDROID_HOME }\n  if ($env:ANDROID_SDK_ROOT -and (Test-Path -LiteralPath $env:ANDROID_SDK_ROOT -PathType Container)) { return $env:ANDROID_SDK_ROOT }\n  if (Test-Path -LiteralPath 'local.properties' -PathType Leaf) {\n    $line = Get-Content -LiteralPath 'local.properties' | Where-Object { $_ -match '^\\s*sdk\\.dir\\s*=' } | Select-Object -First 1\n    if ($line) {\n      $p = ($line -replace '^\\s*sdk\\.dir\\s*=\\s*', '').Trim() -replace '\\\\:', ':' -replace '\\\\\\\\', '\\'\n      if ($p -and (Test-Path -LiteralPath $p -PathType Container)) { return $p }\n    }\n  }\n  $def = Join-Path $env:LOCALAPPDATA 'Android\\Sdk'\n  if ($def -and (Test-Path -LiteralPath $def -PathType Container)) { return $def }\n  return ''\n}\nfunction Resolve-Adb([string]$s) {\n  $sdk = Resolve-Sdk $s\n  if ($sdk) {\n    $c = Join-Path $sdk 'platform-tools\\adb.exe'\n    if (Test-Path -LiteralPath $c -PathType Leaf) { return $c }\n  }\n  $cmd = Get-Command adb -ErrorAction SilentlyContinue\n  if ($cmd) { return $cmd.Source }\n  return ''\n}\nfunction Resolve-Emulator([string]$s) {\n  $sdk = Resolve-Sdk $s\n  if ($sdk) {\n    $c = Join-Path $sdk 'emulator\\emulator.exe'\n    if (Test-Path -LiteralPath $c -PathType Leaf) { return $c }\n  }\n  $cmd = Get-Command emulator -ErrorAction SilentlyContinue\n  if ($cmd) { return $cmd.Source }\n  return ''\n}\n$emu = Resolve-Emulator $env:PLUGIN_SDK\nif (-not $emu) { Write-Error 'emulator not found. Configure Android SDK Path or install Android Emulator.'; exit 1 }\n$avd = $env:PLUGIN_AVD\nif (-not $avd) { Write-Error 'No AVD selected.'; exit 1 }\nStart-Process -FilePath $emu -ArgumentList @('-avd', $avd, '-no-snapshot-load') | Out-Null\nWrite-Output \"Cold booting emulator: $avd\"\n"
+          ]
+        },
+        "env": {
+          "default": {},
+          "windows": {
+            "PLUGIN_SDK": "${setting:sdkPath}",
+            "PLUGIN_AVD": "${input:avdName}"
+          }
+        },
+        "cwd": "${project:root}",
+        "in": "background",
+        "output": "notify"
+      },
+      {
+        "id": "emulator-kill",
+        "title": "%command.emulatorKill%",
+        "shell": false,
+        "command": {
+          "default": "sh",
+          "windows": "powershell"
+        },
+        "args": {
+          "default": [
+            "-c",
+            "resolve_sdk() {\n  if [ -n \"$1\" ] && [ -d \"$1\" ]; then printf '%s' \"$1\"; return; fi\n  if [ -n \"${ANDROID_HOME:-}\" ] && [ -d \"$ANDROID_HOME\" ]; then printf '%s' \"$ANDROID_HOME\"; return; fi\n  if [ -n \"${ANDROID_SDK_ROOT:-}\" ] && [ -d \"$ANDROID_SDK_ROOT\" ]; then printf '%s' \"$ANDROID_SDK_ROOT\"; return; fi\n  if [ -f local.properties ]; then\n    p=$(sed -n 's/^[[:space:]]*sdk\\.dir[[:space:]]*=[[:space:]]*//p' local.properties | head -n 1 | tr -d '\\r' | sed 's/\\\\:/:/g; s/\\\\\\\\/\\\\/g')\n    if [ -n \"$p\" ] && [ -d \"$p\" ]; then printf '%s' \"$p\"; return; fi\n  fi\n  for d in \"$HOME/Library/Android/sdk\" \"$HOME/Android/Sdk\"; do\n    if [ -d \"$d\" ]; then printf '%s' \"$d\"; return; fi\n  done\n}\nresolve_adb() {\n  sdk=$(resolve_sdk \"$1\")\n  if [ -n \"$sdk\" ] && [ -x \"$sdk/platform-tools/adb\" ]; then printf '%s' \"$sdk/platform-tools/adb\"; return; fi\n  command -v adb 2>/dev/null || true\n}\nresolve_emulator() {\n  sdk=$(resolve_sdk \"$1\")\n  if [ -n \"$sdk\" ] && [ -x \"$sdk/emulator/emulator\" ]; then printf '%s' \"$sdk/emulator/emulator\"; return; fi\n  command -v emulator 2>/dev/null || true\n}\nadb_bin=$(resolve_adb \"$1\")\nif [ -z \"$adb_bin\" ]; then echo \"adb not found. Configure Android SDK Path or add platform-tools to PATH.\" >&2; exit 1; fi\ndev=\"$2\"\nif [ -n \"$dev\" ]; then\n  \"$adb_bin\" -s \"$dev\" emu kill && echo \"Stopped emulator $dev\"\nelse\n  emu=$(\"$adb_bin\" devices | awk 'NR>1 && $1 ~ /^emulator-/ && $2 == \"device\" {print $1; exit}')\n  if [ -z \"$emu\" ]; then echo \"No running emulator found.\" >&2; exit 1; fi\n  \"$adb_bin\" -s \"$emu\" emu kill && echo \"Stopped emulator $emu\"\nfi\n",
+            "sh",
+            "${setting:sdkPath}",
+            "${setting:device}"
+          ],
+          "windows": [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "function Resolve-Sdk([string]$s) {\n  if ($s -and (Test-Path -LiteralPath $s -PathType Container)) { return $s }\n  if ($env:ANDROID_HOME -and (Test-Path -LiteralPath $env:ANDROID_HOME -PathType Container)) { return $env:ANDROID_HOME }\n  if ($env:ANDROID_SDK_ROOT -and (Test-Path -LiteralPath $env:ANDROID_SDK_ROOT -PathType Container)) { return $env:ANDROID_SDK_ROOT }\n  if (Test-Path -LiteralPath 'local.properties' -PathType Leaf) {\n    $line = Get-Content -LiteralPath 'local.properties' | Where-Object { $_ -match '^\\s*sdk\\.dir\\s*=' } | Select-Object -First 1\n    if ($line) {\n      $p = ($line -replace '^\\s*sdk\\.dir\\s*=\\s*', '').Trim() -replace '\\\\:', ':' -replace '\\\\\\\\', '\\'\n      if ($p -and (Test-Path -LiteralPath $p -PathType Container)) { return $p }\n    }\n  }\n  $def = Join-Path $env:LOCALAPPDATA 'Android\\Sdk'\n  if ($def -and (Test-Path -LiteralPath $def -PathType Container)) { return $def }\n  return ''\n}\nfunction Resolve-Adb([string]$s) {\n  $sdk = Resolve-Sdk $s\n  if ($sdk) {\n    $c = Join-Path $sdk 'platform-tools\\adb.exe'\n    if (Test-Path -LiteralPath $c -PathType Leaf) { return $c }\n  }\n  $cmd = Get-Command adb -ErrorAction SilentlyContinue\n  if ($cmd) { return $cmd.Source }\n  return ''\n}\nfunction Resolve-Emulator([string]$s) {\n  $sdk = Resolve-Sdk $s\n  if ($sdk) {\n    $c = Join-Path $sdk 'emulator\\emulator.exe'\n    if (Test-Path -LiteralPath $c -PathType Leaf) { return $c }\n  }\n  $cmd = Get-Command emulator -ErrorAction SilentlyContinue\n  if ($cmd) { return $cmd.Source }\n  return ''\n}\n$adb = Resolve-Adb $env:PLUGIN_SDK\nif (-not $adb) { Write-Error 'adb not found. Configure Android SDK Path or add platform-tools to PATH.'; exit 1 }\n$dev = $env:PLUGIN_DEVICE\nif (-not $dev) {\n  $line = & $adb devices | Select-Object -Skip 1 | Where-Object { $_ -match '^(emulator-\\S+)\\s+device' } | Select-Object -First 1\n  if ($line -match '^(emulator-\\S+)') { $dev = $Matches[1] }\n}\nif (-not $dev) { Write-Error 'No running emulator found.'; exit 1 }\n& $adb -s $dev emu kill\nif ($LASTEXITCODE -eq 0) { Write-Output \"Stopped emulator $dev\" }\nexit $LASTEXITCODE\n"
+          ]
+        },
+        "env": {
+          "default": {},
+          "windows": {
+            "PLUGIN_SDK": "${setting:sdkPath}",
+            "PLUGIN_DEVICE": "${setting:device}"
+          }
+        },
+        "cwd": "${project:root}",
+        "in": "background",
+        "output": "notify",
+        "confirm": "%command.emulatorKill.confirm%"
+      }
+    ],
+    "dialogs": [
+      {
+        "id": "workspace",
+        "title": "%dialog.workspace.title%",
+        "description": "%dialog.workspace.description%",
+        "fields": [
+          "module",
+          "variant",
+          "device",
+          "applicationId",
+          "logcatLevel",
+          {
+            "title": "%dialog.workspace.row.devices.title%",
+            "description": "%dialog.workspace.row.devices.description%",
+            "label": "%dialog.workspace.row.devices.label%",
+            "command": "loshine.android.devices"
+          },
+          {
+            "title": "%dialog.workspace.row.topActivity.title%",
+            "description": "%dialog.workspace.row.topActivity.description%",
+            "label": "%dialog.workspace.row.topActivity.label%",
+            "command": "loshine.android.top-activity"
+          },
+          {
+            "title": "%dialog.workspace.row.forceStop.title%",
+            "description": "%dialog.workspace.row.forceStop.description%",
+            "label": "%dialog.workspace.row.forceStop.label%",
+            "command": "loshine.android.force-stop"
+          },
+          {
+            "title": "%dialog.workspace.row.lint.title%",
+            "description": "%dialog.workspace.row.lint.description%",
+            "label": "%dialog.workspace.row.lint.label%",
+            "command": "loshine.android.lint"
+          }
+        ],
+        "footer": {
+          "left": {
+            "action": "apply"
+          },
+          "right": [
+            {
+              "title": "%dialog.workspace.footer.assemble%",
+              "command": "loshine.android.assemble"
+            },
+            {
+              "title": "%dialog.workspace.footer.logcat%",
+              "command": "loshine.android.logcat"
+            },
+            {
+              "title": "%dialog.workspace.footer.run%",
+              "command": "loshine.android.run"
+            }
+          ]
+        }
+      }
+    ],
+    "buttons": [
+      {
+        "command": "loshine.android.run",
+        "where": "toolbar",
+        "title": "%button.run%",
+        "icon": "winc:run",
+        "when": {
+          "projectFiles": [
+            "*/src/main/AndroidManifest.xml",
+            "src/main/AndroidManifest.xml",
+            "local.properties"
+          ]
+        }
+      },
+      {
+        "command": "loshine.android.assemble",
+        "where": "toolbar",
+        "title": "%button.assemble%",
+        "icon": "winc:build",
+        "when": {
+          "projectFiles": [
+            "*/src/main/AndroidManifest.xml",
+            "src/main/AndroidManifest.xml",
+            "local.properties"
+          ]
+        }
+      },
+      {
+        "command": "loshine.android.logcat",
+        "where": "toolbar",
+        "title": "%button.logcat%",
+        "icon": "icons/logcat.svg",
+        "when": {
+          "projectFiles": [
+            "*/src/main/AndroidManifest.xml",
+            "src/main/AndroidManifest.xml",
+            "local.properties"
+          ]
+        }
+      },
+      {
+        "command": "dialog:loshine.android.workspace",
+        "where": "toolbar",
+        "title": "%button.workspace%",
+        "icon": "icons/android.svg",
+        "when": {
+          "projectFiles": [
+            "*/src/main/AndroidManifest.xml",
+            "src/main/AndroidManifest.xml",
+            "local.properties"
+          ]
+        }
+      },
+      {
+        "command": "dialog:loshine.android.workspace",
+        "where": "statusBar",
+        "title": "%button.statusBar%",
+        "icon": "icons/android.svg",
+        "when": {
+          "projectFiles": [
+            "*/src/main/AndroidManifest.xml",
+            "src/main/AndroidManifest.xml",
+            "local.properties"
+          ]
+        }
+      }
+    ],
+    "menus": [
+      {
+        "command": "dialog:loshine.android.workspace",
+        "where": [
+          "project"
+        ],
+        "title": "%menu.workspace%",
+        "icon": "winc:configure",
+        "when": {
+          "projectFiles": [
+            "*/src/main/AndroidManifest.xml",
+            "src/main/AndroidManifest.xml",
+            "local.properties"
+          ]
+        }
+      },
+      {
+        "command": "loshine.android.run",
+        "where": [
+          "project"
+        ],
+        "icon": "winc:run",
+        "when": {
+          "projectFiles": [
+            "*/src/main/AndroidManifest.xml",
+            "src/main/AndroidManifest.xml",
+            "local.properties"
+          ]
+        }
+      },
+      {
+        "command": "loshine.android.devices",
+        "where": [
+          "project"
+        ],
+        "icon": "winc:list"
+      },
+      {
+        "command": "loshine.android.logcat",
+        "where": [
+          "project"
+        ],
+        "icon": "winc:terminal",
+        "when": {
+          "projectFiles": [
+            "*/src/main/AndroidManifest.xml",
+            "src/main/AndroidManifest.xml",
+            "local.properties"
+          ]
+        }
+      },
+      {
+        "command": "loshine.android.emulator-start",
+        "where": [
+          "project"
+        ],
+        "icon": "winc:launch"
+      },
+      {
+        "command": "loshine.android.install-current-apk",
+        "where": [
+          "file"
+        ],
+        "icon": "winc:package",
+        "when": {
+          "extensions": [
+            "apk"
+          ]
+        }
+      }
+    ]
+  }
+}
