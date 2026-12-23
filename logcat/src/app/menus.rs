@@ -134,7 +134,7 @@ impl App {
             .checked(false),
         ];
         let row = self.hots.iter().find(|hot| hot.icon == Some(Icon::Format)).map_or(self.screen.height, |hot| hot.y);
-        let mut menu = Menu::new(TOOLBAR_WIDTH, row, items);
+        let mut menu = Menu::beside(TOOLBAR_WIDTH, row, items);
         menu.selected = Some(usize::from(self.state.compact_view));
         self.open_from(Icon::Format, Box::new(menu));
     }

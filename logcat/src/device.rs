@@ -2,7 +2,9 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
+use crate::adb::{self, Adb};
 use crate::util::{file_name, regex};
 
 #[derive(Clone, PartialEq, Debug)]
@@ -23,6 +25,11 @@ pub struct Device {
 impl Device {
     pub fn of_file(file: &Path) -> Self {
         Self { source: Source::File(file.to_owned()), name: file_name(file), release: String::new(), api: String::new(), online: true }
+    }
+
+    /// 向已连接的设备查询。
+    pub fn query(adb: &Adb, serial: &str, timeout: Duration) -> Result<Self, adb::Error> {
+        adb.run(timeout, &["-s", serial, "shell", "getprop"]).map(|properties| Self::of_properties(serial, &properties))
     }
 
     /// 由 `getprop` 的输出识别设备。

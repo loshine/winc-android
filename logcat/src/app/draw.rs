@@ -3,6 +3,7 @@
 use std::rc::Rc;
 
 use super::{App, Command, Focus, Hot, MINE, Notification, refresh_project};
+use crate::adb;
 use crate::filter_lexer;
 use crate::filter_parser;
 use crate::icon::Icon;
@@ -284,7 +285,7 @@ impl App {
                 let at = round(row);
                 self.draw_tool(theme, (row, step), (Icon::More, "More"), (true, false), move |app| {
                     let items = rest.iter().map(|tool| Item::new(tool.tooltip.as_str(), tool.command).enabled(tool.enabled));
-                    let menu = Menu::new(TOOLBAR_WIDTH, at, items.collect());
+                    let menu = Menu::beside(TOOLBAR_WIDTH, at, items.collect());
                     app.open_from(Icon::More, Box::new(menu));
                 });
                 break;
@@ -342,7 +343,7 @@ impl App {
         let missing_ids = self.project.is_android() && filter.contains(MINE) && self.project.application_ids().is_empty();
         let missing_logs = self.view.is_empty() && !self.backlog.is_empty() && !missing_ids && !filter.is_empty();
         if self.adb.is_none() {
-            row = self.draw_banner(theme, row, "adb was not found. Set the Android SDK location in the plugin settings.", None);
+            row = self.draw_banner(theme, row, adb::NOT_FOUND, None);
         }
         if missing_logs {
             let clear: Command = Rc::new(|app| app.filter_field.set(""));

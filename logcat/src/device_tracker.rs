@@ -70,9 +70,9 @@ impl<F: FnMut(Change) + Send + 'static> DeviceTracker<F> {
             if self.online.contains(&serial) {
                 continue;
             }
-            match self.adb.run(Duration::from_secs(5), &["-s", &serial, "shell", "getprop"]) {
-                Ok(properties) => {
-                    (self.on_change)(Change::Online(Device::of_properties(&serial, &properties)));
+            match Device::query(&self.adb, &serial, Duration::from_secs(5)) {
+                Ok(device) => {
+                    (self.on_change)(Change::Online(device));
                     self.online.insert(serial);
                 }
                 Err(e) => crate::log::warn(format_args!("Failed to query {serial}"), e),

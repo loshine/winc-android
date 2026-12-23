@@ -44,6 +44,11 @@ pub fn home() -> PathBuf {
     std::env::home_dir().unwrap_or_default()
 }
 
+/// Linux 的用户配置目录。
+pub fn config_home() -> PathBuf {
+    env("XDG_CONFIG_HOME").map_or_else(|| home().join(".config"), PathBuf::from)
+}
+
 /// 读取环境变量，未设置或为空时返回 `None`。
 pub fn env(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|value| !value.is_empty())

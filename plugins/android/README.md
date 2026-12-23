@@ -2,7 +2,7 @@
 
 Logcat for [Winc](https://github.com/DEEIX-AI/Winc) that matches Android Studio: same query language, formatting, icons and actions, in the colors of your Winc theme.
 
-The plugin is being built one feature at a time. For now it provides Logcat only.
+The plugin is being built one feature at a time. For now it provides Logcat, screenshots and screen recording.
 
 [简体中文](README.zh-CN.md)
 
@@ -50,9 +50,18 @@ Everything else is in the toolbar on the left and in the context menu.
 
 > Logcat handles the mouse in the log, so copy text selected there with `Ctrl+C`. `⌘C` only copies the Winc terminal's own selection, which you can make by dragging with `Shift` held.
 
+## Screenshots and Screen Recording
+
+Click **Screenshot** or **Record Screen** next to Logcat in the toolbar, or run **Android: Take Screenshot** or **Android: Record Screen**. Choose the options in the dialog and click **Run**. Logcat does not need to be open. With a single device connected, leave the device on **Auto**.
+
+* **Screenshot** saves a PNG and opens it in your default image app. You can also only save it, or copy it to the clipboard without saving.
+* **Record Screen** shows the elapsed time in the terminal. Press `Enter` or `Ctrl+C` there to stop and save. Closing the terminal tab, quitting Winc or starting another recording does the same. The limit is 30 minutes on Android 14 and later, and 3 minutes before that. Emulators use their own recorder by default, which saves WebM and allows 30 minutes on any version. Everything else is saved as MP4.
+
+Files go to your desktop unless you choose another folder. If you select **Remember these values for this project**, the button takes the screenshot or starts recording right away the next time. To change the values, run **Android: Edit Remembered Values** from the command palette. File names are in the plugin settings.
+
 ## Requirements
 
-On first use and after updates, the plugin downloads Logcat for your system (about 1.5 MB) from its [GitHub releases](https://github.com/loshine/winc-android/releases) and checks it against the checksums included in the plugin. If the download fails, the terminal shows which file to download yourself and where to put it.
+On first use and after updates, the plugin downloads Logcat for your system (about 1.5 MB) from its [GitHub releases](https://github.com/loshine/winc-android/releases) and checks it against the checksums included in the plugin. If the download fails, the terminal or a notification shows which file to download yourself and where to put it.
 
 It runs on macOS (Apple silicon and Intel), Linux (x86_64 and ARM64) and Windows (x86_64). It needs **adb** (Android SDK Platform-Tools), looked up in the SDK path setting, `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `local.properties`, the default SDK folders, and `PATH`.
 
@@ -60,6 +69,7 @@ It runs on macOS (Apple silicon and Intel), Linux (x86_64 and ARM64) and Windows
 
 * **Android SDK Path**: set this if `adb` is not found.
 * **Application ID**: packages matched by `package:mine`, separated by commas. When empty they are detected from build outputs and `build.gradle(.kts)`.
+* **Screenshot file name**, **Recording file name**: can include the date, time and project name, in the same format as Android Studio.
 
 The buffer size, ignored tags and apps, and other Logcat settings are in ⚙ in the Logcat toolbar.
 
@@ -70,7 +80,9 @@ A project opened in Logcat for the first time shows only the logs of its own app
 Winc plugins cannot draw their own panels, so Logcat is a full-screen terminal program: dialogs are made of characters, and the font is the terminal's. Level and tag colors come from your Winc theme, so they differ from Android Studio's defaults. Also:
 
 * No split panels. Use Winc's terminal splits.
-* No screenshot or screen recording buttons.
+* The screenshot and recording buttons are in Winc's toolbar instead of in Logcat.
+* The recording time is shown in the terminal instead of in a dialog with a stop button, because Winc dialogs cannot update their contents.
+* Winc dialogs cannot show images, so screenshots have no preview window. Rotate or annotate them in the image app that opens them. They cannot be framed or clipped to the display shape.
 * No stack trace retracing with ProGuard/R8 mappings.
 * No horizontal scroll bar. Use `Shift+wheel`.
 * Only the macOS version has been tested on a real system so far.
@@ -79,9 +91,11 @@ Winc plugins cannot draw their own panels, so Logcat is a full-screen terminal p
 
 The plugin asks to run `sh` (macOS, Linux) and `powershell` (Windows). They run the script that downloads and starts Logcat. Logcat itself starts:
 
-* `adb` to list devices and read logs and processes. It clears logs, or stops, kills or crashes an app, only when you choose that action.
+* `adb` to list devices and read logs and processes. It clears logs, takes screenshots, records the screen, or stops, kills or crashes an app, only when you choose that action. Recording changes the device's "Show taps" setting to match your choice and restores it afterwards. The recording is stored on the device until it has been copied to your computer.
 * `winc` to open source files and exported logs.
-* The system's open command to open links from the log in your browser.
+* The system's open command to open links from the log in your browser, and to open screenshots and recordings or show them in their folder.
+* The system's clipboard command to copy screenshots: `osascript` on macOS, `powershell` on Windows, and `wl-copy` or `xclip` on Linux, which you need to install.
+* The system's script command to explain why a recording could not be saved after its terminal was closed: `osascript` on macOS, `powershell` on Windows and `notify-send` on Linux.
 
 ## License
 
