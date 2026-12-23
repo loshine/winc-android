@@ -1,4 +1,6 @@
-// 由 winc-android 附加到构建中，把每个应用模块的变体写入系统属性 winc.android.model 指定的目录，不改动项目。
+// 由 winc-android 附加到构建中，不改动项目。结果写入系统属性 winc.android.model 指定的目录：
+// - 任务 wincAndroidModel：每个应用模块的变体
+// - 任务 wincAndroidApk-变体：构建这个变体，写入 APK 所在的目录
 // 需要 AGP 7.0 或更高版本。任务兼容配置缓存，因此闭包只能引用局部变量。
 
 def configure = { project ->
@@ -7,6 +9,7 @@ def configure = { project ->
     if (project.path == ':') project.tasks.register(name)
     project.plugins.withId('com.android.application') {
         def path = project.path
+        def file = path == ':' ? 'root' : path.substring(1).replace(':', '.')
         def android = project.extensions.getByName('android')
         def components = project.extensions.findByName('androidComponents')
         if (components == null) throw new GradleException('The Winc Android plugin needs Android Gradle plugin 7.0 or later.')
@@ -23,6 +26,16 @@ def configure = { project ->
                 flavors: variant.productFlavors.collect { it.second },
                 applicationId: variant.applicationId,
             ]
+            // 初始化脚本不能直接引用 AGP 的类。
+            def type = variant.class.classLoader.loadClass('com.android.build.api.artifact.SingleArtifact$APK')
+            def apk = variant.artifacts.get(type.getField('INSTANCE').get(null))
+            def result = file + '-' + variant.name + '.apk.txt'
+            project.tasks.register('wincAndroidApk-' + variant.name) {
+                inputs.files(apk)
+                doLast {
+                    new File(System.getProperty('winc.android.model'), result).setText(apk.get().asFile.path, 'UTF-8')
+                }
+            }
         }
         def task = path == ':' ? project.tasks.named(name) : project.tasks.register(name)
         task.configure {
@@ -33,7 +46,6 @@ def configure = { project ->
                     defaultFlavors: defaults.flavors,
                     variants: variants.collect { it + [applicationId: it.applicationId.get()] },
                 ]
-                def file = path == ':' ? 'root' : path.substring(1).replace(':', '.')
                 new File(System.getProperty('winc.android.model'), file + '.json').setText(groovy.json.JsonOutput.toJson(model), 'UTF-8')
             }
         }

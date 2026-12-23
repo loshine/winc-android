@@ -69,11 +69,12 @@ impl Emulator {
     }
 }
 
-/// 输出中最能说明失败原因的一行：最后一条错误，没有时为最后一行。
+/// 输出中最能说明失败原因的一行：最后一条错误，没有时为最后一行，不包括普通日志。
 fn failure(output: &str) -> Option<String> {
     let lines = || output.lines().map(str::trim).filter(|line| !line.is_empty());
     let error = lines().filter_map(|line| ["FATAL", "ERROR", "PANIC"].iter().find_map(|level| line.strip_prefix(level))).next_back();
-    let reason = error.or_else(|| lines().next_back())?.trim_start_matches([' ', '|', ':']);
+    let is_log = |line: &&str| ["INFO", "WARNING", "DEBUG", "VERBOSE"].iter().any(|level| line.starts_with(level));
+    let reason = error.or_else(|| lines().next_back().filter(|line| !is_log(line)))?.trim_start_matches([' ', '|', ':']);
     Some(reason.to_owned())
 }
 
@@ -149,6 +150,8 @@ mod tests {
         assert_eq!(failure(output).as_deref(), Some("Running multiple emulators is not supported."));
         assert_eq!(failure("PANIC: Missing emulator engine\n").as_deref(), Some("Missing emulator engine"));
         assert_eq!(failure("something\n\n").as_deref(), Some("something"));
+        // 被系统结束时只有普通日志。
+        assert_eq!(failure("INFO         | GPU Version\n"), None);
         assert_eq!(failure(""), None);
     }
 }

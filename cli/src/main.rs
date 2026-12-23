@@ -18,6 +18,7 @@ mod log;
 mod logcat;
 mod process;
 mod project;
+mod run;
 mod sdk;
 mod ui;
 mod util;
@@ -53,6 +54,7 @@ fn run(command: &str, args: impl Iterator<Item = String>) -> Result<String, Stri
         "devices" => device_list::print(&context),
         "sync" => gradle::sync(&context),
         "variants" => gradle::variants(&context),
+        "run" => run::run(&context),
         "screenshot" => capture::screenshot(&context),
         "recording" => capture::recording(),
         capture::RECORDER => capture::recorder(&context),

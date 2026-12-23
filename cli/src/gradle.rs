@@ -1,4 +1,4 @@
-//! 从 Gradle 读取项目中的应用模块与变体。
+//! 从 Gradle 读取项目中的应用模块与变体，并构建它们。
 //!
 //! 执行项目自己的 Gradle，附加一个初始化脚本，由 Android Gradle 插件报告结果，不改动项目。
 //! 这可能需要几十秒，因此结果保存在数据目录中，构建脚本没有变化时直接使用。
@@ -41,12 +41,12 @@ impl Variant {
 }
 
 pub struct Gradle {
-    root: PathBuf,
+    pub root: PathBuf,
     /// 用户填写的 SDK 位置。
     sdk: Option<String>,
     /// 保存结果的目录，以及其中属于这个项目的文件的名称。
     folder: PathBuf,
-    key: String,
+    pub key: String,
 }
 
 impl Gradle {
@@ -90,7 +90,7 @@ impl Gradle {
     }
 
     /// 执行 Gradle 读取。`quiet` 为 `false` 时在终端中显示它的输出；`reuse` 表示其他进程刚读取过时使用其结果。
-    fn sync(&self, quiet: bool, reuse: bool) -> Result<Vec<Variant>, String> {
+    pub fn sync(&self, quiet: bool, reuse: bool) -> Result<Vec<Variant>, String> {
         let failed = |e: std::io::Error| format!("Failed to sync the project - {e}");
         fs::create_dir_all(&self.folder).map_err(failed)?;
         // 同一项目同时只读取一次，进程结束时锁自动释放。
@@ -105,7 +105,7 @@ impl Gradle {
         // 上次可能没有正常结束。
         let _ = fs::remove_dir_all(&output);
         fs::create_dir_all(&output).map_err(failed)?;
-        let result = self.run(&output, quiet).and_then(|()| read_modules(&output).map_err(failed));
+        let result = self.run(TASK, &output, quiet).and_then(|()| read_modules(&output).map_err(failed));
         if let Err(e) = fs::remove_dir_all(&output) {
             crate::log::warn(format_args!("Failed to delete {}", output.display()), e);
         }
@@ -115,7 +115,21 @@ impl Gradle {
         Ok(parse(&modules))
     }
 
-    fn run(&self, output: &Path, quiet: bool) -> Result<(), String> {
+    /// 构建变体并在终端中显示 Gradle 的输出，返回 APK 所在的目录。
+    pub fn build(&self, id: &str) -> Result<PathBuf, String> {
+        let failed = |e: std::io::Error| format!("Failed to build the app - {e}");
+        let (module, name) = id.rsplit_once(':').ok_or_else(|| format!("Unknown variant: {id}"))?;
+        let task = format!("{module}:wincAndroidApk-{name}");
+        // 目录固定，同时构建时各变体写各自的文件。
+        let output = self.folder.join(format!("{}.apk", self.key));
+        fs::create_dir_all(&output).map_err(failed)?;
+        self.run(&task, &output, false)?;
+        let module = if module.is_empty() { String::from("root") } else { module[1..].replace(':', ".") };
+        fs::read_to_string(output.join(format!("{module}-{name}.apk.txt"))).map(PathBuf::from).map_err(failed)
+    }
+
+    /// 执行任务，结果由初始化脚本写入 `output`。`quiet` 时输出写入日志，失败原因从中提取。
+    fn run(&self, task: &str, output: &Path, quiet: bool) -> Result<(), String> {
         let failed = |e: std::io::Error| format!("Failed to run Gradle - {e}");
         // 路径与内容都不变，Gradle 才能重复使用配置缓存。
         let script = self.folder.join("model.init.gradle");
@@ -125,7 +139,7 @@ impl Gradle {
         let mut property = std::ffi::OsString::from("-Dwinc.android.model=");
         property.push(output);
         let mut command = self.command()?;
-        command.arg("--init-script").arg(&script).arg(property).arg(TASK);
+        command.arg("--init-script").arg(&script).arg(property).arg(task);
         let log = self.file("log");
         if quiet {
             // 不能用管道：Gradle 的守护进程可能一直占用它。
@@ -138,7 +152,7 @@ impl Gradle {
                 let text = fs::read(&log).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).unwrap_or_default();
                 Err(format!("Gradle could not read the project.\n{}", failure(&text)))
             }
-            _ => Err(String::from("Gradle could not read the project. See the messages above.")),
+            _ => Err(String::from("Gradle failed. See the messages above.")),
         }
     }
 
@@ -199,7 +213,7 @@ impl Gradle {
     }
 
     /// 显示给用户的模块名称。
-    fn title(&self, module: &str) -> String {
+    pub fn title(&self, module: &str) -> String {
         if module == ":" { file_name(&self.root) } else { module.trim_start_matches(':').to_owned() }
     }
 }
@@ -235,9 +249,9 @@ pub fn variants(context: &Context) -> Result<String, String> {
     Ok(variants.iter().map(line).collect())
 }
 
-const NO_MODULES: &str = "The project has no Android app modules.";
+pub const NO_MODULES: &str = "The project has no Android app modules.";
 
-fn find(context: &Context) -> Result<Gradle, String> {
+pub fn find(context: &Context) -> Result<Gradle, String> {
     Gradle::find(&context.root, context.sdk()).ok_or_else(|| format!("No Gradle project was found in {}", context.root.display()))
 }
 

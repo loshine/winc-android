@@ -8,7 +8,7 @@ use crate::adb::{self, Adb};
 use crate::emulator::Avd;
 use crate::util::{file_name, regex};
 
-const AVD_PREFIX: &str = "avd:";
+pub const AVD_PREFIX: &str = "avd:";
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum Source {
@@ -52,16 +52,12 @@ impl Device {
         let properties = adb.run(timeout, &["-s", serial, "shell", "getprop"])?;
         let mut device = Self::of_properties(serial, &properties);
         // 旧的系统镜像没有写明虚拟设备的名称。
-        if device.is_emulator() && device.avd.is_none() {
-            let reply = adb.run(timeout, &["-s", serial, "emu", "avd", "name"]).unwrap_or_else(|e| {
-                crate::log::warn(format_args!("Failed to query the AVD of {serial}"), e);
-                String::new()
-            });
-            // 回答的第一行是名称，出错时以 KO 开头。
-            if let Some(avd) = reply.lines().map(str::trim).next().filter(|line| !line.is_empty() && !line.starts_with("KO")) {
-                device.name = avd_title(avd);
-                device.avd = Some(avd.to_owned());
-            }
+        if device.is_emulator()
+            && device.avd.is_none()
+            && let Some(avd) = avd_name(adb, serial, timeout)
+        {
+            device.name = avd_title(&avd);
+            device.avd = Some(avd);
         }
         Ok(device)
     }
@@ -165,7 +161,17 @@ impl Device {
     }
 }
 
-fn avd_title(avd: &str) -> String {
+/// 向模拟器询问它运行的虚拟设备，系统还没有启动时也能回答。
+pub fn avd_name(adb: &Adb, serial: &str, timeout: Duration) -> Option<String> {
+    let reply = adb.run(timeout, &["-s", serial, "emu", "avd", "name"]).unwrap_or_else(|e| {
+        crate::log::warn(format_args!("Failed to query the AVD of {serial}"), e);
+        String::new()
+    });
+    // 回答的第一行是名称，出错时以 KO 开头。
+    reply.lines().map(str::trim).next().filter(|line| !line.is_empty() && !line.starts_with("KO")).map(str::to_owned)
+}
+
+pub fn avd_title(avd: &str) -> String {
     avd.replace('_', " ")
 }
 

@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use crate::adb::Adb;
 use crate::context::Context;
-use crate::device::Device;
+use crate::device::{self, Device};
 use crate::emulator;
 
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -45,8 +45,16 @@ pub fn selected(context: &Context) -> Result<String, String> {
 }
 
 /// 已连接设备的序列号。
-fn serials(adb: &Adb) -> Result<Vec<String>, String> {
+pub fn serials(adb: &Adb) -> Result<Vec<String>, String> {
     adb.run(TIMEOUT, &["devices"]).map(|list| online(&list)).map_err(|e| e.to_string())
+}
+
+/// 正在运行 `avd` 的模拟器的序列号，包括系统还没有启动完成的。
+pub fn running(adb: &Adb, avd: &str) -> Option<String> {
+    let list = adb.run(TIMEOUT, &["devices"]).unwrap_or_default();
+    let serials = list.lines().filter_map(|line| line.split_once('\t')).map(|(serial, _)| serial);
+    let mut emulators = serials.filter(|serial| serial.starts_with("emulator-"));
+    emulators.find(|serial| device::avd_name(adb, serial, TIMEOUT).as_deref() == Some(avd)).map(str::to_owned)
 }
 
 fn online(list: &str) -> Vec<String> {

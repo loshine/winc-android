@@ -53,6 +53,88 @@
     ],
     "inputs": [
       {
+        "key": "runDevice",
+        "title": "%input.device%",
+        "type": "choice",
+        "required": false,
+        "discover": {
+          "command": {
+            "command": {
+              "default": "sh",
+              "windows": "powershell"
+            },
+            "args": {
+              "default": [
+                "${plugin:dir}/launcher/launch.sh",
+                "${plugin:dir}/launcher/checksums.txt",
+                "devices",
+                "--project",
+                "${project:root}",
+                "--sdk",
+                "${setting:sdkPath}",
+                "--stopped",
+                "true"
+              ],
+              "windows": [
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                "${plugin:dir}/launcher/launch.ps1",
+                "${plugin:dir}/launcher/checksums.txt",
+                "devices",
+                "--project",
+                "${project:root}",
+                "--sdk",
+                "${setting:sdkPath}",
+                "--stopped",
+                "true"
+              ]
+            },
+            "shell": false
+          }
+        }
+      },
+      {
+        "key": "runVariant",
+        "title": "%input.runVariant%",
+        "type": "choice",
+        "required": false,
+        "discover": {
+          "command": {
+            "command": {
+              "default": "sh",
+              "windows": "powershell"
+            },
+            "args": {
+              "default": [
+                "${plugin:dir}/launcher/launch.sh",
+                "${plugin:dir}/launcher/checksums.txt",
+                "variants",
+                "--project",
+                "${project:root}",
+                "--sdk",
+                "${setting:sdkPath}"
+              ],
+              "windows": [
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                "${plugin:dir}/launcher/launch.ps1",
+                "${plugin:dir}/launcher/checksums.txt",
+                "variants",
+                "--project",
+                "${project:root}",
+                "--sdk",
+                "${setting:sdkPath}"
+              ]
+            },
+            "shell": false
+          }
+        }
+      },
+      {
         "key": "screenshotDevice",
         "title": "%input.device%",
         "type": "choice",
@@ -238,6 +320,90 @@
       }
     ],
     "commands": [
+      {
+        "id": "run",
+        "title": "%command.run%",
+        "shell": false,
+        "command": {
+          "default": "sh",
+          "windows": "powershell"
+        },
+        "args": {
+          "default": [
+            "${plugin:dir}/launcher/launch.sh",
+            "${plugin:dir}/launcher/checksums.txt",
+            "run",
+            "--project",
+            "${project:root}",
+            "--sdk",
+            "${setting:sdkPath}"
+          ],
+          "windows": [
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            "${plugin:dir}/launcher/launch.ps1",
+            "${plugin:dir}/launcher/checksums.txt",
+            "run",
+            "--project",
+            "${project:root}",
+            "--sdk",
+            "${setting:sdkPath}"
+          ]
+        },
+        "cwd": "${project:root}",
+        "save": "all",
+        "in": "terminal"
+      },
+      {
+        "id": "run-select",
+        "title": "%command.run-select%",
+        "shell": false,
+        "command": {
+          "default": "sh",
+          "windows": "powershell"
+        },
+        "args": {
+          "default": [
+            "${plugin:dir}/launcher/launch.sh",
+            "${plugin:dir}/launcher/checksums.txt",
+            "run",
+            "--project",
+            "${project:root}",
+            "--sdk",
+            "${setting:sdkPath}",
+            "--select",
+            "true",
+            "--device",
+            "${input:runDevice}",
+            "--variant",
+            "${input:runVariant}"
+          ],
+          "windows": [
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            "${plugin:dir}/launcher/launch.ps1",
+            "${plugin:dir}/launcher/checksums.txt",
+            "run",
+            "--project",
+            "${project:root}",
+            "--sdk",
+            "${setting:sdkPath}",
+            "--select",
+            "true",
+            "--device",
+            "${input:runDevice}",
+            "--variant",
+            "${input:runVariant}"
+          ]
+        },
+        "cwd": "${project:root}",
+        "save": "all",
+        "in": "terminal"
+      },
       {
         "id": "logcat",
         "title": "%command.logcat%",
@@ -438,6 +604,32 @@
       }
     ],
     "buttons": [
+      {
+        "command": "loshine.android.run",
+        "where": "toolbar",
+        "title": "%button.run%",
+        "icon": "winc:run",
+        "when": {
+          "projectFiles": [
+            "*/src/main/AndroidManifest.xml",
+            "src/main/AndroidManifest.xml",
+            "local.properties"
+          ]
+        }
+      },
+      {
+        "command": "loshine.android.run-select",
+        "where": "toolbar",
+        "title": "%button.run-select%",
+        "icon": "icons/devices.svg",
+        "when": {
+          "projectFiles": [
+            "*/src/main/AndroidManifest.xml",
+            "src/main/AndroidManifest.xml",
+            "local.properties"
+          ]
+        }
+      },
       {
         "command": "loshine.android.recording",
         "where": "toolbar",
