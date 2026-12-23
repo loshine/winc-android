@@ -1171,6 +1171,19 @@
         }
       },
       {
+        "command": "loshine.android.sync",
+        "where": "toolbar",
+        "title": "%button.sync%",
+        "icon": "winc:sync",
+        "when": {
+          "projectFiles": [
+            "*/src/main/AndroidManifest.xml",
+            "src/main/AndroidManifest.xml",
+            "local.properties"
+          ]
+        }
+      },
+      {
         "command": "loshine.android.logcat",
         "where": "toolbar",
         "title": "%button.logcat%",
@@ -1231,6 +1244,20 @@
           "project"
         ],
         "icon": "winc:layers",
+        "when": {
+          "projectFiles": [
+            "*/src/main/AndroidManifest.xml",
+            "src/main/AndroidManifest.xml",
+            "local.properties"
+          ]
+        }
+      },
+      {
+        "command": "loshine.android.sync",
+        "where": [
+          "project"
+        ],
+        "icon": "winc:sync",
         "when": {
           "projectFiles": [
             "*/src/main/AndroidManifest.xml",

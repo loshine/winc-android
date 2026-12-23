@@ -56,27 +56,23 @@ pub fn run(context: &Context) -> Result<String, String> {
 
 /// 没有选择过时，使用第一个应用模块的默认变体，优先名为 `app` 的模块。
 fn choose_variant(gradle: &Gradle, selected: &str) -> Result<String, String> {
-    let variants = match gradle.cached() {
-        Some(variants) => variants,
-        // 是否存在由 Gradle 判断，不必先读取一遍。
-        None if !selected.is_empty() => return Ok(selected.to_owned()),
-        None => {
-            say("Reading the app modules and variants");
-            gradle.sync(false, true)?
+    if !selected.is_empty() {
+        // 上次的结果已经过时的话，由 Gradle 判断是否存在。
+        let gone = gradle.cached().is_some_and(|variants| variants.iter().all(|variant| variant.id() != selected));
+        if gone {
+            return Err(format!("The variant {selected} no longer exists. Use “Android: Select Variant” to choose another one."));
         }
-    };
-    pick(&variants, selected)
+        return Ok(selected.to_owned());
+    }
+    let mut variants = gradle.last();
+    if variants.is_empty() {
+        say("Reading the app modules and variants");
+        variants = gradle.sync(false, true)?;
+    }
+    default_variant(&variants)
 }
 
-fn pick(variants: &[Variant], selected: &str) -> Result<String, String> {
-    if variants.is_empty() {
-        return Err(gradle::NO_MODULES.to_owned());
-    }
-    if !selected.is_empty() {
-        let found = variants.iter().map(Variant::id).find(|id| id == selected);
-        return found
-            .ok_or_else(|| format!("The variant {selected} no longer exists. Use “Android: Select Variant” to choose another one."));
-    }
+fn default_variant(variants: &[Variant]) -> Result<String, String> {
     let mut defaults = variants.iter().filter(|variant| variant.default);
     let app = defaults.clone().find(|variant| variant.module == ":app").or_else(|| defaults.next());
     app.map(Variant::id).ok_or_else(|| gradle::NO_MODULES.to_owned())
@@ -100,10 +96,9 @@ mod tests {
             default,
         };
         let mut variants = vec![variant(":a", "debug", true), variant(":app", "freeDebug", true), variant(":app", "paidDebug", false)];
-        assert_eq!(pick(&variants, "").unwrap(), ":app:freeDebug");
-        assert_eq!(pick(&variants, ":app:paidDebug").unwrap(), ":app:paidDebug");
-        assert!(pick(&variants, ":app:gone").is_err() && pick(&[], "").is_err());
+        assert_eq!(default_variant(&variants).unwrap(), ":app:freeDebug");
+        assert!(default_variant(&[]).is_err());
         variants.truncate(1);
-        assert_eq!(pick(&variants, "").unwrap(), ":a:debug");
+        assert_eq!(default_variant(&variants).unwrap(), ":a:debug");
     }
 }

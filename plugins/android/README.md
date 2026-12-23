@@ -30,7 +30,7 @@ Run **Android: Select Variant**, also in the project menu, to choose the module 
 
 Both choices are remembered for each project.
 
-The first time, reading the variants may take a minute. If it is still being read, or if Gradle failed, the list says so. Open it again a little later, or run **Android: Sync Project with Gradle Files** to see the messages of Gradle.
+The variants are read from Gradle the first time, which may take a minute, and kept from then on. When you have added or changed variants, or switched branches, click **Sync Project with Gradle Files** in the toolbar to read them again. If the build scripts changed since the last sync, the list says so, but can still be used.
 
 Once the app has started, Logcat opens in the same tab with `package:mine`, including the logs of an app that crashes at once. If Logcat already shows this device for the project, it is used instead of opening another. Turn off **Open Logcat after running** in the plugin settings if you do not want this.
 
@@ -115,7 +115,7 @@ A project opened in Logcat for the first time shows only the logs of its own app
 
 ## Syncing with Gradle
 
-Run **Android: Sync Project with Gradle Files** to read the app modules, variants and application IDs from the project's own Gradle. This needs Android Gradle plugin 7.0 or later and does not change your project. The result is kept until the build scripts change. When the package names cannot be guessed, **Sync now** in Logcat does the same.
+Click **Sync Project with Gradle Files** in the toolbar, or run the command of the same name, to read the app modules, variants and application IDs from the project's own Gradle. This needs Android Gradle plugin 7.0 or later and does not change your project. The variants are kept until you sync again; the application IDs for Logcat only until the build scripts change. When the package names cannot be guessed, **Sync now** in Logcat does the same.
 
 ## Differences from Android Studio
 

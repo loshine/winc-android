@@ -29,6 +29,7 @@
   "command.screenshot": "Android: Take Screenshot",
   "command.recording": "Android: Record Screen",
   "button.select-device": "Select Device",
+  "button.sync": "Sync Project with Gradle Files",
   "button.logcat": "Logcat",
   "button.screenshot": "Screenshot",
   "button.recording": "Record Screen",

@@ -84,8 +84,8 @@ impl Gradle {
         json::parse(&fs::read_to_string(self.file("json")).ok()?).ok()
     }
 
-    /// 上次读取的结果，不论构建脚本是否有变化，没有读取过时为空。
-    fn last(&self) -> Vec<Variant> {
+    /// 上次读取的结果，不论构建脚本是否有变化，没有读取过时为空。重新读取较慢，由用户决定何时同步。
+    pub fn last(&self) -> Vec<Variant> {
         self.saved().map(|saved| parse(saved.get("modules"))).unwrap_or_default()
     }
 
@@ -150,7 +150,10 @@ impl Gradle {
         fs::create_dir_all(&output).map_err(failed)?;
         // 在同一次执行中，Gradle 按给出的顺序先清理再构建，并行执行时也一样。
         let tasks = [CLEAN, &task];
-        self.run(&tasks[usize::from(!clean)..], &output, false)?;
+        self.run(&tasks[usize::from(!clean)..], &output, false).map_err(|e| {
+            // 选择时用的是上次的结果，变体可能已经不存在。
+            if self.cached().is_some() { e } else { format!("{e} {OUTDATED}") }
+        })?;
         let module = if module.is_empty() { String::from("root") } else { module[1..].replace(':', ".") };
         let text = fs::read_to_string(output.join(format!("{module}-{name}.apk.txt"))).map_err(failed)?;
         let (namespace, folder) = text.split_once('\n').unwrap_or_default();
@@ -250,7 +253,6 @@ impl Gradle {
         files.sort();
         files.dedup();
         let mut hasher = DefaultHasher::new();
-        SCRIPT.hash(&mut hasher);
         for file in files {
             file.strip_prefix(&self.root).unwrap_or(&file).hash(&mut hasher);
             // 读取期间可能被删除，与不存在相同。
@@ -284,25 +286,33 @@ pub fn sync(context: &Context) -> Result<String, String> {
 /// 子命令 `variants`：每行一个变体，依次为 [`Variant::id`]、制表符与名称，模块默认的变体在前。
 ///
 /// 供 Winc 的对话框使用。查找失败时它只显示“未找到”，因此原因也作为一行列出，值为 [`AUTO`]。
-/// 读取较慢时先列出上次的结果，由 [`Gradle::load`] 启动的进程继续读取。
+/// 有上次的结果时直接使用，没有时才读取。读取较慢时由 [`Gradle::load`] 启动的进程继续。
 pub fn variants(context: &Context) -> Result<String, String> {
     let gradle = match find(context) {
         Ok(gradle) => Arc::new(gradle),
         Err(message) => return Ok(note(&message)),
     };
+    let last = gradle.last();
+    if !last.is_empty() {
+        let note = if gradle.cached().is_some() { String::new() } else { note(OUTDATED) };
+        return Ok(note + &list(&gradle, &last));
+    }
     let (sender, receiver) = mpsc::channel();
     let loading = gradle.clone();
     spawn("variants", move || drop(sender.send(loading.load())));
-    let (variants, note) = match receiver.recv_timeout(MAX_WAIT) {
-        Ok(Ok(variants)) if variants.is_empty() => (variants, note(NO_MODULES)),
-        Ok(Ok(variants)) => (variants, String::new()),
-        Ok(Err(message)) => (gradle.last(), note(&format!("Gradle failed, sync the project to see why: {}", summary(&message)))),
-        Err(_) => (gradle.last(), note("Still reading the project, open this list again in a while")),
-    };
+    Ok(match receiver.recv_timeout(MAX_WAIT) {
+        Ok(Ok(variants)) if variants.is_empty() => note(NO_MODULES),
+        Ok(Ok(variants)) => list(&gradle, &variants),
+        Ok(Err(message)) => note(&format!("Gradle failed, sync the project to see why: {}", summary(&message))),
+        Err(_) => note("Still reading the project, open this list again in a while"),
+    })
+}
+
+fn list(gradle: &Gradle, variants: &[Variant]) -> String {
     let line = |variant: &Variant| {
         format!("{}\t{} · {} · {}\n", variant.id(), gradle.title(&variant.module), variant.name, variant.application_id)
     };
-    Ok(note + &variants.iter().map(line).collect::<String>())
+    variants.iter().map(line).collect()
 }
 
 /// 对话框打开列表后最多等待的时间。
@@ -324,6 +334,7 @@ fn summary(message: &str) -> String {
     if line.chars().count() > MAX { line.chars().take(MAX).chain(['…']).collect() } else { line.to_owned() }
 }
 
+const OUTDATED: &str = "The build scripts changed since the last sync. Sync the project to update the variants.";
 const FAILED: &str = "Gradle failed. See the messages above.";
 pub const NO_MODULES: &str = "The project has no Android app modules.";
 
@@ -458,6 +469,22 @@ mod tests {
             fs::remove_file(android.join(file)).unwrap();
             assert_eq!(gradle.fingerprint(), before, "{file}");
         }
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn keeps_results_until_synced() {
+        let folder = std::env::temp_dir().join(format!("winc-gradle-last-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let gradle = Gradle { root: folder.clone(), sdk: None, folder: folder.join(".saved"), key: String::from("k") };
+        assert!(gradle.last().is_empty());
+        let modules = json::parse(&format!("[{}]", module(":a", "", "", &[("debug", "debug", "")]))).unwrap();
+        let saved = Value::object([("fingerprint", gradle.fingerprint().as_str().into()), ("modules", modules)]);
+        write_atomically(&gradle.file("json"), &saved.to_string()).unwrap();
+        assert_eq!((gradle.last().len(), gradle.cached().is_some()), (1, true));
+        fs::write(folder.join("build.gradle"), "x").unwrap();
+        assert_eq!((gradle.last().len(), gradle.cached().is_some()), (1, false));
+        assert_eq!(list(&gradle, &gradle.last()), ":a:debug\ta · debug · com.debug\n");
         fs::remove_dir_all(&folder).unwrap();
     }
 }

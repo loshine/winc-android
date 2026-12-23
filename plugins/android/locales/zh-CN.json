@@ -29,6 +29,7 @@
   "command.screenshot": "Android：截图",
   "command.recording": "Android：录屏",
   "button.select-device": "选择设备",
+  "button.sync": "同步 Gradle 项目",
   "button.logcat": "Logcat",
   "button.screenshot": "截图",
   "button.recording": "录屏",
