@@ -50,11 +50,13 @@ if [ ! -x "$program" ]; then
     if [ -f "$folder/$archive" ]; then
         mv "$folder/$archive" "$temp/$archive"
     else
-        echo "Downloading Logcat $version for $os $arch"
-        echo "$url"
-        curl --fail --location --proto '=https' --connect-timeout 20 --progress-bar --output "$temp/$archive" "$url" ||
+        # 标准输出留给程序：Winc 会把它当作设备列表。
+        echo "Downloading Logcat $version for $os $arch
+$url" >&2
+        if [ -t 2 ]; then progress=--progress-bar; else progress=--silent; fi
+        curl --fail --location --proto '=https' --connect-timeout 20 --show-error "$progress" --output "$temp/$archive" "$url" ||
             fail "
-Logcat could not be downloaded. Check your network and open Logcat again.
+Logcat could not be downloaded. Check your network and try again.
 You can also download the file above in a browser and move it to:
 $folder"
     fi
@@ -64,7 +66,7 @@ $folder"
     else
         actual=$(shasum -a 256 <"$temp/$archive")
     fi
-    [ "${actual%% *}" = "$expected" ] || fail "The downloaded file is damaged or was modified. Open Logcat again to retry."
+    [ "${actual%% *}" = "$expected" ] || fail "The downloaded file is damaged or was modified. Try again."
 
     gzip -dc "$temp/$archive" >"$temp/$name" && chmod +x "$temp/$name" && mv "$temp/$name" "$program" || exit 1
     # 删除旧版本，正在运行的不受影响。

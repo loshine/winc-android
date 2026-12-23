@@ -1,9 +1,11 @@
 //! 终端中的 Logcat，外观与行为同 Android Studio。
 //!
 //! 参数为 `--project 目录 --sdk 目录 --application-id 包名`，值为空的参数视为未设置。
+//! 加上 `--run devices|screenshot|recording` 时不显示 Logcat，见 [`capture`]。
 
 mod adb;
 mod app;
+mod capture;
 mod completion;
 mod console;
 mod desktop;
@@ -31,9 +33,13 @@ mod logcat_reader;
 mod menu;
 mod message;
 mod pattern;
+mod picture;
 mod popup;
 mod process_monitor;
 mod project;
+mod recorder;
+mod recording;
+mod save;
 mod screen;
 mod session;
 mod stack_traces;
@@ -47,10 +53,13 @@ mod width;
 mod zip;
 
 use std::collections::HashMap;
+use std::fmt::Display;
+use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 
 use crate::adb::Adb;
+use crate::capture::Capture;
 use crate::project::Project;
 use crate::state::State;
 
@@ -59,15 +68,27 @@ fn main() -> ExitCode {
     std::panic::set_hook(Box::new(|info| log::warn("Unexpected error", info)));
     let mut options = options(std::env::args().skip(1));
     let root = util::absolute(Path::new(&options.remove("--project").unwrap_or_default()));
+    let sdk = options.remove("--sdk").filter(|sdk| !sdk.trim().is_empty());
+    let adb = Adb::find(sdk.as_deref(), &root);
+    if let Some(action) = options.remove("--run") {
+        return finish(Capture { adb, project: &root, options: &options }.run(&action));
+    }
     let project = Project::new(root.clone(), &options.remove("--application-id").unwrap_or_default());
     project.refresh();
-    let sdk = options.remove("--sdk").filter(|sdk| !sdk.trim().is_empty());
     let folder = state::default_folder();
     let state = State::new(&folder, &root);
-    match app::run(Adb::find(sdk.as_deref(), &root), project, state, folder) {
-        Ok(()) => ExitCode::SUCCESS,
+    finish(app::run(adb, project, state, folder).map(|()| String::new()))
+}
+
+/// 读取方可能已经离开，写不出去时没有别的事可做。
+fn finish(result: Result<String, impl Display>) -> ExitCode {
+    match result {
+        Ok(text) => {
+            let _ = std::io::stdout().write_all(text.as_bytes());
+            ExitCode::SUCCESS
+        }
         Err(e) => {
-            eprintln!("{e}");
+            let _ = writeln!(std::io::stderr(), "{e}");
             ExitCode::FAILURE
         }
     }

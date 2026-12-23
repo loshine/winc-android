@@ -19,17 +19,17 @@ function Install-Logcat([string] $folder, [string] $program, [string] $archive, 
         if (Test-Path -LiteralPath $manual) {
             Move-Item -LiteralPath $manual -Destination $file
         } else {
-            Write-Host "Downloading Logcat $version for Windows"
-            Write-Host $url
+            # 标准输出留给程序：Winc 会把它当作设备列表。
+            [Console]::Error.WriteLine("Downloading Logcat $version for Windows`n$url")
             try {
                 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
                 Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $file
             } catch {
-                throw "$($_.Exception.Message)`n`nLogcat could not be downloaded. Check your network and open Logcat again.`nYou can also download the file above in a browser and move it to:`n$folder"
+                throw "$($_.Exception.Message)`n`nLogcat could not be downloaded. Check your network and try again.`nYou can also download the file above in a browser and move it to:`n$folder"
             }
         }
         if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $expected) {
-            throw 'The downloaded file is damaged or was modified. Open Logcat again to retry.'
+            throw 'The downloaded file is damaged or was modified. Try again.'
         }
 
         $unpacked = Join-Path $temp 'logcat.exe'

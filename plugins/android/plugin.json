@@ -35,6 +35,210 @@
         "type": "string",
         "default": "",
         "placeholder": "%setting.applicationId.placeholder%"
+      },
+      {
+        "key": "screenshotName",
+        "title": "%setting.screenshotName.title%",
+        "description": "%setting.screenshotName.description%",
+        "type": "string",
+        "default": "Screenshot_<yyyy><MM><dd>_<HH><mm><ss>"
+      },
+      {
+        "key": "recordingName",
+        "title": "%setting.recordingName.title%",
+        "description": "%setting.recordingName.description%",
+        "type": "string",
+        "default": "Screen_recording_<yyyy><MM><dd>_<HH><mm><ss>"
+      }
+    ],
+    "inputs": [
+      {
+        "key": "screenshotDevice",
+        "title": "%input.device%",
+        "type": "choice",
+        "required": false,
+        "discover": {
+          "command": {
+            "command": {
+              "default": "sh",
+              "windows": "powershell"
+            },
+            "args": {
+              "default": [
+                "${plugin:dir}/logcat/logcat.sh",
+                "${plugin:dir}/logcat/checksums.txt",
+                "--project",
+                "${project:root}",
+                "--sdk",
+                "${setting:sdkPath}",
+                "--run",
+                "devices"
+              ],
+              "windows": [
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                "${plugin:dir}/logcat/logcat.ps1",
+                "${plugin:dir}/logcat/checksums.txt",
+                "--project",
+                "${project:root}",
+                "--sdk",
+                "${setting:sdkPath}",
+                "--run",
+                "devices"
+              ]
+            },
+            "shell": false
+          }
+        }
+      },
+      {
+        "key": "screenshotScale",
+        "title": "%input.screenshotScale%",
+        "type": "choice",
+        "options": [
+          "100",
+          "50",
+          "25"
+        ],
+        "optionLabels": [
+          "100%",
+          "50%",
+          "25%"
+        ],
+        "default": "100"
+      },
+      {
+        "key": "screenshotAfter",
+        "title": "%input.screenshotAfter%",
+        "type": "choice",
+        "options": [
+          "open",
+          "show",
+          "none",
+          "copy"
+        ],
+        "optionLabels": [
+          "%after.open%",
+          "%after.show%",
+          "%after.none%",
+          "%after.copy%"
+        ],
+        "default": "open"
+      },
+      {
+        "key": "screenshotFolder",
+        "title": "%input.folder%",
+        "type": "folder",
+        "required": false,
+        "default": "~/Desktop"
+      },
+      {
+        "key": "recordingDevice",
+        "title": "%input.device%",
+        "type": "choice",
+        "required": false,
+        "discover": {
+          "command": {
+            "command": {
+              "default": "sh",
+              "windows": "powershell"
+            },
+            "args": {
+              "default": [
+                "${plugin:dir}/logcat/logcat.sh",
+                "${plugin:dir}/logcat/checksums.txt",
+                "--project",
+                "${project:root}",
+                "--sdk",
+                "${setting:sdkPath}",
+                "--run",
+                "devices"
+              ],
+              "windows": [
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                "${plugin:dir}/logcat/logcat.ps1",
+                "${plugin:dir}/logcat/checksums.txt",
+                "--project",
+                "${project:root}",
+                "--sdk",
+                "${setting:sdkPath}",
+                "--run",
+                "devices"
+              ]
+            },
+            "shell": false
+          }
+        }
+      },
+      {
+        "key": "bitRate",
+        "title": "%input.bitRate%",
+        "type": "number",
+        "min": 1,
+        "max": 32,
+        "integer": true,
+        "default": 4
+      },
+      {
+        "key": "recordingScale",
+        "title": "%input.recordingScale%",
+        "type": "choice",
+        "options": [
+          "100",
+          "75",
+          "50",
+          "37",
+          "25"
+        ],
+        "optionLabels": [
+          "100%",
+          "75%",
+          "50%",
+          "37%",
+          "25%"
+        ],
+        "default": "100"
+      },
+      {
+        "key": "showTaps",
+        "title": "%input.showTaps%",
+        "type": "boolean",
+        "default": false
+      },
+      {
+        "key": "emulatorRecorder",
+        "title": "%input.emulatorRecorder%",
+        "description": "%input.emulatorRecorder.description%",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "recordingAfter",
+        "title": "%input.recordingAfter%",
+        "type": "choice",
+        "options": [
+          "open",
+          "show",
+          "none"
+        ],
+        "optionLabels": [
+          "%after.open%",
+          "%after.show%",
+          "%after.none%"
+        ],
+        "default": "open"
+      },
+      {
+        "key": "recordingFolder",
+        "title": "%input.folder%",
+        "type": "folder",
+        "required": false,
+        "default": "~/Desktop"
       }
     ],
     "commands": [
@@ -74,9 +278,162 @@
         },
         "cwd": "${project:root}",
         "in": "terminal"
+      },
+      {
+        "id": "screenshot",
+        "title": "%command.screenshot%",
+        "shell": false,
+        "command": {
+          "default": "sh",
+          "windows": "powershell"
+        },
+        "args": {
+          "default": [
+            "${plugin:dir}/logcat/logcat.sh",
+            "${plugin:dir}/logcat/checksums.txt",
+            "--project",
+            "${project:root}",
+            "--sdk",
+            "${setting:sdkPath}",
+            "--run",
+            "screenshot",
+            "--serial",
+            "${input:screenshotDevice}",
+            "--scale",
+            "${input:screenshotScale}",
+            "--after",
+            "${input:screenshotAfter}",
+            "--folder",
+            "${input:screenshotFolder}",
+            "--name",
+            "${setting:screenshotName}"
+          ],
+          "windows": [
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            "${plugin:dir}/logcat/logcat.ps1",
+            "${plugin:dir}/logcat/checksums.txt",
+            "--project",
+            "${project:root}",
+            "--sdk",
+            "${setting:sdkPath}",
+            "--run",
+            "screenshot",
+            "--serial",
+            "${input:screenshotDevice}",
+            "--scale",
+            "${input:screenshotScale}",
+            "--after",
+            "${input:screenshotAfter}",
+            "--folder",
+            "${input:screenshotFolder}",
+            "--name",
+            "${setting:screenshotName}"
+          ]
+        },
+        "cwd": "${project:root}",
+        "in": "background",
+        "output": "notify"
+      },
+      {
+        "id": "recording",
+        "title": "%command.recording%",
+        "shell": false,
+        "command": {
+          "default": "sh",
+          "windows": "powershell"
+        },
+        "args": {
+          "default": [
+            "${plugin:dir}/logcat/logcat.sh",
+            "${plugin:dir}/logcat/checksums.txt",
+            "--project",
+            "${project:root}",
+            "--sdk",
+            "${setting:sdkPath}",
+            "--run",
+            "recording",
+            "--serial",
+            "${input:recordingDevice}",
+            "--bit-rate",
+            "${input:bitRate}",
+            "--scale",
+            "${input:recordingScale}",
+            "--show-taps",
+            "${input:showTaps}",
+            "--emulator",
+            "${input:emulatorRecorder}",
+            "--after",
+            "${input:recordingAfter}",
+            "--folder",
+            "${input:recordingFolder}",
+            "--name",
+            "${setting:recordingName}"
+          ],
+          "windows": [
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            "${plugin:dir}/logcat/logcat.ps1",
+            "${plugin:dir}/logcat/checksums.txt",
+            "--project",
+            "${project:root}",
+            "--sdk",
+            "${setting:sdkPath}",
+            "--run",
+            "recording",
+            "--serial",
+            "${input:recordingDevice}",
+            "--bit-rate",
+            "${input:bitRate}",
+            "--scale",
+            "${input:recordingScale}",
+            "--show-taps",
+            "${input:showTaps}",
+            "--emulator",
+            "${input:emulatorRecorder}",
+            "--after",
+            "${input:recordingAfter}",
+            "--folder",
+            "${input:recordingFolder}",
+            "--name",
+            "${setting:recordingName}"
+          ]
+        },
+        "cwd": "${project:root}",
+        "in": "terminal"
       }
     ],
     "buttons": [
+      {
+        "command": "loshine.android.recording",
+        "where": "toolbar",
+        "title": "%button.recording%",
+        "icon": "icons/recording.svg",
+        "when": {
+          "projectFiles": [
+            "*/src/main/AndroidManifest.xml",
+            "src/main/AndroidManifest.xml",
+            "local.properties"
+          ]
+        }
+      },
+      {
+        "command": "loshine.android.screenshot",
+        "where": "toolbar",
+        "title": "%button.screenshot%",
+        "icon": "icons/screenshot.svg",
+        "when": {
+          "projectFiles": [
+            "*/src/main/AndroidManifest.xml",
+            "src/main/AndroidManifest.xml",
+            "local.properties"
+          ]
+        }
+      },
       {
         "command": "loshine.android.logcat",
         "where": "toolbar",

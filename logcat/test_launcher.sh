@@ -29,8 +29,11 @@ publish() {
     done
     (cd "$temp/server" && shasum -a 256 -- *) >"$temp/plugin/checksums.txt"
 }
+launch() {
+    WINC_ANDROID_HOME="$temp/home dir" sh "$temp/plugin/logcat.sh" "$temp/plugin/checksums.txt" "$@"
+}
 run() {
-    WINC_ANDROID_HOME="$temp/home dir" sh "$temp/plugin/logcat.sh" "$temp/plugin/checksums.txt" --project "/a b" --sdk "" 2>&1
+    launch --project "/a b" --sdk "" 2>&1
 }
 installed() {
     (cd "$temp/home dir/bin" && echo *)
@@ -58,6 +61,11 @@ for case in Darwin/arm64/macos-aarch64 Darwin/x86_64/macos-x86_64 Linux/aarch64/
     expect "地址 $case" "$(cat "$temp/requests")" "/releases/download/v1.0.0/logcat-1.0.0-$target.gz"
     expect "只留下程序 $case" "[$(installed)]" "[logcat-1.0.0-$target]"
 done
+
+rm -rf "$temp/home dir"
+output=$(launch 2>/dev/null)
+expect "下载提示不写到标准输出" "[$output]" "[1.0.0-linux-x86_64
+<>]"
 
 rm "$temp/requests"
 expect "再次打开" "$(run)" "1.0.0-linux-x86_64"

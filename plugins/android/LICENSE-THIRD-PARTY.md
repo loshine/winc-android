@@ -8,7 +8,7 @@ Copyright (C) 2013–2026 The Android Open Source Project
 
 Source: <https://android.googlesource.com/platform/tools/adt/idea>, tag `studio-2026.3.2-alpha01`
 
-Ported and modified: the query language and its semantics, message formatting, stack trace expansion, message assembly, log file formats, user interface text, and icons.
+Ported and modified: the query language and its semantics, message formatting, stack trace expansion, message assembly, log file formats, the steps and defaults of screenshots and screen recording, user interface text, and icons.
 
 ## IntelliJ Platform
 

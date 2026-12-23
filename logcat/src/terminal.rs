@@ -216,7 +216,8 @@ impl Terminal {
     }
 }
 
-fn send(text: &str) {
+/// 写到标准输出并立即显示。
+pub fn send(text: &str) {
     let mut out = io::stdout().lock();
     if let Err(e) = out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
         crate::log::warn("Terminal closed", e);

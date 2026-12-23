@@ -4,12 +4,15 @@ use std::fmt;
 use std::fs;
 use std::io::{self, PipeReader, Read};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::util::{env, home, regex, spawn};
+
+/// 找不到 adb 时给用户的说明。
+pub const NOT_FOUND: &str = "adb was not found. Set the Android SDK location in the plugin settings.";
 
 /// 仍在运行的子进程，退出时一并结束。
 static RUNNING: Mutex<Vec<Arc<Mutex<Child>>>> = Mutex::new(Vec::new());
@@ -67,6 +70,11 @@ fn stop(child: &Mutex<Child>) {
 }
 
 impl Running {
+    /// 等待命令结束，应在读完输出后调用。
+    pub fn wait(&self) -> io::Result<ExitStatus> {
+        self.child.lock().unwrap_or_else(|e| e.into_inner()).wait()
+    }
+
     pub fn stopper(&self) -> Stopper {
         Stopper(self.child.clone())
     }
@@ -75,7 +83,7 @@ impl Running {
 impl Drop for Running {
     fn drop(&mut self) {
         stop(&self.child);
-        let _ = self.child.lock().unwrap_or_else(|e| e.into_inner()).wait();
+        let _ = self.wait();
         RUNNING.lock().unwrap_or_else(|e| e.into_inner()).retain(|other| !Arc::ptr_eq(other, &self.child));
     }
 }
@@ -120,6 +128,11 @@ impl Adb {
 
     /// 运行命令并返回输出。
     pub fn run(&self, timeout: Duration, args: &[&str]) -> Result<String, Error> {
+        self.run_bytes(timeout, args).map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+    }
+
+    /// 运行命令并返回未经转换的输出。
+    pub fn run_bytes(&self, timeout: Duration, args: &[&str]) -> Result<Vec<u8>, Error> {
         let mut running = self.start(args)?;
         running.input = None;
         let mut output = running.output.try_clone()?;
@@ -132,11 +145,12 @@ impl Adb {
         });
         // 命令结束时输出随之关闭。
         let bytes = receiver.recv_timeout(timeout).map_err(|_| Error::Timeout)?;
-        let text = String::from_utf8_lossy(&bytes).into_owned();
-        let status = running.child.lock().unwrap_or_else(|e| e.into_inner()).wait()?;
+        let status = running.wait()?;
         if status.success() {
-            Ok(text)
-        } else if text.trim().is_empty() {
+            return Ok(bytes);
+        }
+        let text = String::from_utf8_lossy(&bytes);
+        if text.trim().is_empty() {
             Err(Error::Failed(format!("adb exited with {status}")))
         } else {
             Err(Error::Failed(text.trim().to_owned()))

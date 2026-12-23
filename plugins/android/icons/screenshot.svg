@@ -1,0 +1,6 @@
+<!-- 取自 Android Studio 的截图图标。Copyright (C) The Android Open Source Project, Apache License 2.0。 -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none">
+  <path d="M1.5 4.5v-3h3M11.5 1.5h3v3M1.5 11.5v3h3M11.5 14.5h3v-3" stroke="currentColor"/>
+  <path d="M10.31 4.5l.5 1h.69a1 1 0 011 1v4a1 1 0 01-1 1h-7a1 1 0 01-1-1v-4a1 1 0 011-1h.69l.5-1h4.62z" stroke="currentColor"/>
+  <circle cx="8" cy="8" r="1.5" stroke="currentColor"/>
+</svg>

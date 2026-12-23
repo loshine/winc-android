@@ -82,6 +82,8 @@ pub struct Menu {
     /// 期望的左上角；放不下时向上或向左移。
     anchor_x: i32,
     anchor_y: i32,
+    /// 在按钮的侧面，放不下时只上移到刚好放得下，仍紧挨着按钮。
+    beside: bool,
     pub min_width: i32,
     /// 列表下方的提示。
     pub footer: Option<&'static str>,
@@ -95,6 +97,28 @@ pub struct Menu {
 impl Menu {
     pub fn new(x: i32, y: i32, items: Vec<Item>) -> Self {
         Self { items, anchor_x: x, anchor_y: y, ..Self::default() }
+    }
+
+    /// 在工具栏按钮的右侧弹出，`(x, y)` 为按钮的右上角。
+    pub fn beside(x: i32, y: i32, items: Vec<Item>) -> Self {
+        Self { beside: true, ..Self::new(x, y, items) }
+    }
+
+    /// 高为 `wanted` 的菜单在屏幕上的首行与高度，高度不小于 `least`。
+    fn rows(&self, wanted: i32, least: i32, screen: i32) -> (i32, i32) {
+        let below = screen - self.anchor_y;
+        let above = self.anchor_y - 1;
+        let up = !self.beside && wanted > below && above > below;
+        let room = if self.beside {
+            screen
+        } else if up {
+            above
+        } else {
+            below
+        };
+        let height = wanted.min(room).max(least);
+        let y = if up { above - height } else { self.anchor_y.min(screen - height) };
+        (y.max(0), height)
     }
 
     fn visible(&self) -> usize {
@@ -202,13 +226,9 @@ impl Popup for Menu {
         let content = (text + if detail > 0 { detail + 3 } else { 0 }).max(self.footer.map_or(0, width::of));
         let width = screen.width.min(self.min_width.max(content + 4));
         let extra = 2 + i32::from(self.footer.is_some());
-        let below = screen.height - self.anchor_y;
-        let above = self.anchor_y - 1;
         let wanted = MAX_ROWS.min(self.items.len()) as i32 + extra;
-        let up = wanted > below && above > below;
-        let height = wanted.min(if up { above } else { below }).max(extra + 1);
-        let y = if up { self.anchor_y - 1 - height } else { self.anchor_y.min(screen.height - height) };
-        self.area = Area { x: self.anchor_x.min(screen.width - width).max(0), y: y.max(0), width, height };
+        let (y, height) = self.rows(wanted, extra + 1, screen.height);
+        self.area = Area { x: self.anchor_x.min(screen.width - width).max(0), y, width, height };
         let visible = self.visible();
         if let Some(selected) = self.selected {
             self.scroll = self.scroll.min(selected).max((selected + 1).saturating_sub(visible));
@@ -320,5 +340,20 @@ impl Popup for Menu {
 
     fn as_menu(&mut self) -> Option<&mut Menu> {
         Some(self)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stays_next_to_button() {
+        // 放得下时与按钮顶端对齐，否则底端与屏幕对齐。
+        assert_eq!(Menu::beside(5, 4, Vec::new()).rows(5, 3, 16), (4, 5));
+        assert_eq!(Menu::beside(5, 14, Vec::new()).rows(5, 3, 16), (11, 5));
+        assert_eq!(Menu::beside(5, 14, Vec::new()).rows(20, 3, 16), (0, 16));
+        // 下拉框翻到上方，不盖住所属的一行。
+        assert_eq!(Menu::new(5, 14, Vec::new()).rows(5, 3, 16), (8, 5));
     }
 }

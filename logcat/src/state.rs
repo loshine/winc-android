@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use crate::format::Format;
 use crate::json::{self, Value};
-use crate::util::{env, hash, home};
+use crate::util::{config_home, env, hash, home};
 
 const DEFAULT_BUFFER: usize = 1024 * 1024;
 pub const MAX_BUFFER: usize = 100 * 1024 * 1024;
@@ -208,7 +208,7 @@ pub fn default_folder() -> PathBuf {
     } else if cfg!(target_os = "macos") {
         home().join("Library/Application Support")
     } else {
-        env("XDG_CONFIG_HOME").map_or_else(|| home().join(".config"), PathBuf::from)
+        config_home()
     };
     base.join("winc-android")
 }
