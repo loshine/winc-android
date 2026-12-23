@@ -3,13 +3,12 @@
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::process::{Command, ExitStatus};
-use std::sync::LazyLock;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 
-use regex::{Captures, Regex};
+use regex::Captures;
 
-use crate::util::spawn;
+use crate::util::{regex, spawn};
 
 /// 进程结束后，这么久没有新的输出就不再等待。
 const IDLE: Duration = Duration::from_millis(100);
@@ -58,9 +57,8 @@ pub fn run(mut command: Command) -> io::Result<(ExitStatus, String)> {
 
 /// 去掉控制序列。进度显示在固定的位置，因此移动光标视为换行。
 fn plain(output: &str) -> String {
-    static SEQUENCE: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"\x1b\[[0-9;?]*([@-~])|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[^\[\]]|\r+\n?").unwrap());
-    let replaced = SEQUENCE.replace_all(output, |sequence: &Captures| match sequence.get(1).map(|end| end.as_str()) {
+    let sequence = regex!(r"\x1b\[[0-9;?]*([@-~])|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[^\[\]]|\r+\n?");
+    let replaced = sequence.replace_all(output, |sequence: &Captures| match sequence.get(1).map(|end| end.as_str()) {
         Some("m" | "K" | "J" | "h" | "l") => "",
         Some(_) => "\n",
         None if sequence[0].starts_with('\r') => "\n",

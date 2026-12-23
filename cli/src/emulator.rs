@@ -8,7 +8,7 @@ use std::process::{Command, Stdio};
 use crate::adb::find_program;
 use crate::process::spawn_detached;
 use crate::sdk;
-use crate::util::{env, home, spawn};
+use crate::util::{data_folder, env, home, spawn};
 
 /// 虚拟设备。
 #[derive(Clone, PartialEq, Debug)]
@@ -35,13 +35,13 @@ impl Emulator {
         in_sdk.or_else(|| find_program("emulator", sdk::path_folders()).map(|program| Self { program, sdk: None }))
     }
 
-    /// 启动虚拟设备。它不随本进程结束，输出写入 `log`。
+    /// 启动虚拟设备。它不随本进程结束，输出写入数据目录。
     ///
     /// 模拟器退出后以失败的原因调用 `on_exit`，正常退出时为 `None`。
-    pub fn start(&self, avd: &str, log: PathBuf, on_exit: impl FnOnce(Option<String>) + Send + 'static) -> io::Result<()> {
-        if let Some(folder) = log.parent() {
-            fs::create_dir_all(folder)?;
-        }
+    pub fn start(&self, avd: &str, on_exit: impl FnOnce(Option<String>) + Send + 'static) -> io::Result<()> {
+        let folder = data_folder().join("emulator");
+        fs::create_dir_all(&folder)?;
+        let log = folder.join(format!("{avd}.log"));
         let output = File::create(&log)?;
         let mut command = Command::new(&self.program);
         command.args(["-avd", avd]).stdin(Stdio::null()).stdout(output.try_clone()?).stderr(output);

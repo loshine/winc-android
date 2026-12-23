@@ -29,6 +29,8 @@ pub enum Error {
     Io(io::Error),
     /// adb 报告的错误信息。
     Failed(String),
+    /// 失败而没有任何输出。
+    Exited(ExitStatus),
 }
 
 impl fmt::Display for Error {
@@ -37,6 +39,7 @@ impl fmt::Display for Error {
             Self::Timeout => f.write_str("adb did not respond in time"),
             Self::Io(e) => e.fmt(f),
             Self::Failed(message) => f.write_str(message),
+            Self::Exited(status) => write!(f, "adb exited with {status}"),
         }
     }
 }
@@ -139,11 +142,7 @@ impl Adb {
             return Ok(bytes);
         }
         let text = String::from_utf8_lossy(&bytes);
-        if text.trim().is_empty() {
-            Err(Error::Failed(format!("adb exited with {status}")))
-        } else {
-            Err(Error::Failed(text.trim().to_owned()))
-        }
+        if text.trim().is_empty() { Err(Error::Exited(status)) } else { Err(Error::Failed(text.trim().to_owned())) }
     }
 }
 

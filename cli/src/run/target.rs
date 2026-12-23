@@ -3,12 +3,11 @@
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
-use crate::adb::Adb;
+use crate::adb::{self, Adb};
 use crate::context::Context;
 use crate::device::{AVD_PREFIX, Device, avd_title};
-use crate::device_list::{running, serials};
+use crate::device_list::{is_listed, running, serials};
 use crate::emulator;
-use crate::util::data_folder;
 
 use super::say;
 
@@ -17,7 +16,11 @@ const SELECT: &str = "Use the “Select Device” button to choose one.";
 /// 代替设备，表示所有已连接的设备。与 plugin.json 中的选项一致，会显示在对话框中。
 pub const ALL: &str = "ALL";
 const TIMEOUT: Duration = Duration::from_secs(10);
+/// 在设备上执行的操作可能较慢，如启动与卸载应用。
+const COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
 const INTERVAL: Duration = Duration::from_secs(1);
+/// 从这个版本起可以指定用户，并能查询可以启动的界面。
+pub const NOUGAT: i32 = 24;
 
 /// 已连接的设备，或正在启动的模拟器。
 pub enum Target {
@@ -51,13 +54,35 @@ pub fn connected(adb: &Adb, id: &str) -> Result<ReadyDevice, String> {
 
 impl ReadyDevice {
     fn query(adb: &Adb, serial: String) -> Result<Self, String> {
-        let failed = |e: crate::adb::Error| format!("{serial} is not available - {e}");
-        let device = Device::query(adb, &serial, TIMEOUT).map_err(failed)?;
-        // 较旧的系统只有后一个属性。
-        let abis =
-            adb.run(TIMEOUT, &["-s", &serial, "shell", "getprop ro.product.cpu.abilist; getprop ro.product.cpu.abi"]).map_err(failed)?;
-        let abis = abis.split([',', '\n', '\r']).map(str::trim).filter(|abi| !abi.is_empty()).map(str::to_owned).collect();
-        Ok(Self { id: device.id().unwrap_or_default(), name: device.name.clone(), sdk: device.sdk(), abis, serial })
+        let device = Device::query(adb, &serial, TIMEOUT).map_err(|e| format!("{serial} is not available - {e}"))?;
+        Ok(Self { id: device.id().unwrap_or_default(), sdk: device.sdk(), name: device.name, abis: device.abis, serial })
+    }
+
+    /// 由设备的 shell 执行。
+    pub fn shell(&self, adb: &Adb, command: &str) -> Result<String, adb::Error> {
+        adb.run(COMMAND_TIMEOUT, &["-s", &self.serial, "shell", command])
+    }
+
+    /// `adb install` 与 `adb uninstall` 的参数，只针对当前用户，不影响工作资料等。更旧的系统不区分。
+    pub fn user_args(&self) -> &'static [&'static str] {
+        if self.sdk >= NOUGAT { &["--user", "current"] } else { &[] }
+    }
+
+    /// 同 [`Self::user_args`]，用于 [`Self::shell`] 执行的命令。较旧的 `pm` 只接受数字，不接受 `current`。
+    pub fn shell_user(&self) -> &'static str {
+        if self.sdk >= NOUGAT { " --user $(am get-current-user)" } else { "" }
+    }
+
+    /// 卸载应用，连同数据一起删除，失败时返回原因。`everyone` 表示为所有用户卸载，否则只为当前用户。
+    pub fn uninstall(&self, adb: &Adb, id: &str, everyone: bool) -> Result<(), String> {
+        let mut args = vec!["-s", &self.serial, "uninstall"];
+        if !everyone {
+            args.extend(self.user_args());
+        }
+        args.push(id);
+        let output = adb.run(COMMAND_TIMEOUT, &args).map_err(|e| e.to_string())?;
+        // 旧版本的 adb 失败时退出码也为 0。
+        if output.contains("Success") { Ok(()) } else { Err(output.trim().to_owned()) }
     }
 }
 
@@ -103,10 +128,9 @@ impl Target {
         let emulator = context.emulator.as_ref().ok_or("The Android Emulator is not installed.")?;
         say(&format!("Starting {}", avd_title(avd)));
         let (sender, exited) = channel();
-        let log = data_folder().join("emulator").join(format!("{avd}.log"));
         // 不再等待时接收方已经离开。
         let on_exit = move |reason| drop(sender.send(reason));
-        emulator.start(avd, log, on_exit).map_err(|e| failed(avd, Some(e.to_string())))?;
+        emulator.start(avd, on_exit).map_err(|e| failed(avd, Some(e.to_string())))?;
         Ok(Self::Avd { name: avd.to_owned(), exited })
     }
 
@@ -141,7 +165,7 @@ impl Target {
                 Ok(text) if text.starts_with('1') && text.contains("package:") => break,
                 Ok(_) => {}
                 // 启动中的模拟器还不接受命令。
-                Err(_) if serial.starts_with("emulator-") && running_serial(adb, &serial) => {}
+                Err(_) if serial.starts_with("emulator-") && is_listed(adb, &serial) => {}
                 Err(e) => return Err(format!("{serial} is not available - {e}")),
             }
             if !waiting {
@@ -162,12 +186,6 @@ impl Target {
             Err(TryRecvError::Disconnected) => Err(failed(name, None)),
         }
     }
-}
-
-/// adb 是否仍列出这台设备，不论状态。
-fn running_serial(adb: &Adb, serial: &str) -> bool {
-    let list = adb.run(TIMEOUT, &["devices"]).unwrap_or_default();
-    list.lines().any(|line| line.split('\t').next() == Some(serial))
 }
 
 fn failed(avd: &str, reason: Option<String>) -> String {

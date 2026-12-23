@@ -1,5 +1,6 @@
 //! Android SDK 可能的位置。
 
+use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -23,9 +24,12 @@ pub fn folders(configured: Option<&str>, project: &Path) -> Vec<PathBuf> {
 
 /// `PATH` 中的目录。
 pub fn path_folders() -> Vec<PathBuf> {
-    std::env::var_os("PATH")
-        .map(|path| std::env::split_paths(&path).filter(|folder| !folder.as_os_str().is_empty()).collect())
-        .unwrap_or_default()
+    std::env::var_os("PATH").map(|path| split_path(&path)).unwrap_or_default()
+}
+
+/// 拆分 `PATH` 的值，忽略其中的空项。
+pub fn split_path(path: &OsStr) -> Vec<PathBuf> {
+    std::env::split_paths(path).filter(|folder| !folder.as_os_str().is_empty()).collect()
 }
 
 /// `local.properties` 中的 `sdk.dir`，其中的冒号与反斜杠是转义过的。

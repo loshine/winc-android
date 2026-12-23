@@ -20,7 +20,7 @@ const FILE: &str = ".winc/run.json";
 /// 选项 `--launcher` 是插件中启动脚本所在的目录，其余选项原样写入配置。
 pub fn add(context: &Context) -> Result<String, String> {
     let gradle = gradle::find(context)?;
-    let variant = Some(context.option("--variant")).filter(|id| *id != gradle::AUTO).unwrap_or_default();
+    let variant = gradle::chosen_variant(context);
     let name = match variant.rsplit_once(':') {
         Some((module, name)) => {
             let module = gradle.title(if module.is_empty() { ":" } else { module });

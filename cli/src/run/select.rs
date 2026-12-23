@@ -35,8 +35,7 @@ fn not_saved(e: std::io::Error) -> String {
 
 /// 子命令 `select-variant`。选项 `--variant` 见 [`gradle::Variant::id`]，为空时自动决定。
 pub fn variant(context: &Context) -> Result<String, String> {
-    let id = context.option("--variant");
-    let id = if id == gradle::AUTO { "" } else { id };
+    let id = gradle::chosen_variant(context);
     Saved::update(&gradle::find(context)?, |saved| id.clone_into(&mut saved.variant)).map_err(not_saved)?;
     Ok(if id.is_empty() { String::from("The default variant will be used") } else { format!("The variant {id} will be used") })
 }

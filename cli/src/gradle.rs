@@ -130,7 +130,11 @@ impl Gradle {
         // 上次可能没有正常结束。
         let _ = fs::remove_dir_all(&output);
         fs::create_dir_all(&output).map_err(failed)?;
-        let result = self.run(&[TASK], &output, quiet).and_then(|()| read_modules(&output).map_err(failed));
+        let result = self.model_command(&output).and_then(|mut command| {
+            command.arg(TASK);
+            if quiet { self.log(command) } else { self.show(command, "") }
+        });
+        let result = result.and_then(|()| read_modules(&output).map_err(failed));
         if let Err(e) = fs::remove_dir_all(&output) {
             crate::log::warn(format_args!("Failed to delete {}", output.display()), e);
         }
@@ -144,13 +148,18 @@ impl Gradle {
     pub fn build(&self, id: &str, clean: bool) -> Result<Built, String> {
         let failed = |e: std::io::Error| format!("Failed to build the app - {e}");
         let (module, name) = id.rsplit_once(':').ok_or_else(|| format!("Unknown variant: {id}"))?;
-        let task = format!("{module}:wincAndroidApk-{name}");
         // 目录固定，同时构建时各变体写各自的文件。
         let output = self.folder.join(format!("{}.apk", self.key));
         fs::create_dir_all(&output).map_err(failed)?;
-        // 在同一次执行中，Gradle 按给出的顺序先清理再构建，并行执行时也一样。
-        let tasks = [CLEAN, &task];
-        self.run(&tasks[usize::from(!clean)..], &output, false).map_err(|e| {
+        let result = self.model_command(&output).and_then(|mut command| {
+            // 在同一次执行中，Gradle 按给出的顺序先清理再构建，并行执行时也一样。
+            if clean {
+                command.arg(CLEAN);
+            }
+            command.arg(format!("{module}:wincAndroidApk-{name}"));
+            self.show(command, name)
+        });
+        result.map_err(|e| {
             // 选择时用的是上次的结果，变体可能已经不存在。
             if self.cached().is_some() { e } else { format!("{e} {OUTDATED}") }
         })?;
@@ -166,36 +175,36 @@ impl Gradle {
         self.show(command, "")
     }
 
-    /// 执行任务，结果由初始化脚本写入 `output`。`quiet` 时输出写入日志，失败原因从中提取。
-    fn run(&self, tasks: &[&str], output: &Path, quiet: bool) -> Result<(), String> {
-        let failed = |e: std::io::Error| format!("Failed to run Gradle - {e}");
+    /// 附加了初始化脚本的 Gradle，还需要加上任务。结果由脚本写入 `output`。
+    fn model_command(&self, output: &Path) -> Result<Command, String> {
         // 路径与内容都不变，Gradle 才能重复使用配置缓存。
         let script = self.folder.join("model.init.gradle");
         if fs::read_to_string(&script).ok().as_deref() != Some(SCRIPT) {
-            write_atomically(&script, SCRIPT).map_err(failed)?;
+            write_atomically(&script, SCRIPT).map_err(not_run)?;
         }
         let mut property = std::ffi::OsString::from("-Dwinc.android.model=");
         property.push(output);
         let mut command = self.command()?;
-        command.arg("--init-script").arg(&script).arg(property).args(tasks);
-        if !quiet {
-            let variant = tasks.last().and_then(|task| task.split_once("wincAndroidApk-")).map_or("", |(_, variant)| variant);
-            return self.show(command, variant);
-        }
+        command.arg("--init-script").arg(&script).arg(property);
+        Ok(command)
+    }
+
+    /// 把 Gradle 的输出写入日志，失败原因从中提取。
+    fn log(&self, mut command: Command) -> Result<(), String> {
         let log = self.file("log");
         // 不能用管道：Gradle 的守护进程可能一直占用它。
-        let file = File::create(&log).map_err(failed)?;
-        command.arg("--console=plain").stdin(Stdio::null()).stdout(file.try_clone().map_err(failed)?).stderr(file);
-        if command.status().map_err(failed)?.success() {
+        let file = File::create(&log).map_err(not_run)?;
+        command.arg("--console=plain").stdin(Stdio::null()).stdout(file.try_clone().map_err(not_run)?).stderr(file);
+        if command.status().map_err(not_run)?.success() {
             return Ok(());
         }
         let text = fs::read(&log).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).unwrap_or_default();
         Err(format!("Gradle could not read the project.\n{}", failure(&text)))
     }
 
-    /// 在终端中显示 Gradle 的输出，失败时把其中的错误整理成 Winc 能识别的格式。`variant` 是正在构建的变体。
+    /// 在终端中显示 Gradle 的输出，失败时把其中的错误整理成 Winc 能识别的格式，用来跳转到源码。`variant` 是正在构建的变体。
     fn show(&self, command: Command, variant: &str) -> Result<(), String> {
-        let (status, output) = output::run(command).map_err(|e| format!("Failed to run Gradle - {e}"))?;
+        let (status, output) = output::run(command).map_err(not_run)?;
         if status.success() {
             return Ok(());
         }
@@ -238,10 +247,9 @@ impl Gradle {
     /// 构建脚本的内容的摘要。切换分支后再切回来，仍可使用原来的结果。
     fn fingerprint(&self) -> String {
         let mut files = Vec::new();
-        let skipped = |name: &str| name.starts_with('.') || matches!(name, "build" | "src" | "node_modules");
-        walk(&self.root, DEPTH, &skipped, &mut |file, name| {
-            let is_script = [".gradle", ".gradle.kts", ".versions.toml"].iter().any(|suffix| name.ends_with(suffix));
-            if is_script || matches!(name, "gradle.properties" | "gradle-wrapper.properties") {
+        walk_project(&self.root, &mut |file, name| {
+            let is_setting = name.ends_with(".versions.toml") || matches!(name, "gradle.properties" | "gradle-wrapper.properties");
+            if is_script(name) || is_setting {
                 files.push(file.to_owned());
             }
         });
@@ -318,7 +326,12 @@ fn list(gradle: &Gradle, variants: &[Variant]) -> String {
 const MAX_WAIT: Duration = Duration::from_secs(8);
 
 /// 列表中说明行的值，选中时与没有选择相同。
-pub const AUTO: &str = ":";
+const AUTO: &str = ":";
+
+/// 选项 `--variant`，即对话框中选择的变体，见 [`Variant::id`]。没有选择或选中说明行时为空。
+pub fn chosen_variant(context: &Context) -> &str {
+    Some(context.option("--variant")).filter(|id| *id != AUTO).unwrap_or_default()
+}
 
 fn note(text: &str) -> String {
     format!("{AUTO}\t⚠ {text}\n")
@@ -339,6 +352,20 @@ pub const NO_MODULES: &str = "The project has no Android app modules.";
 
 pub fn find(context: &Context) -> Result<Gradle, String> {
     Gradle::find(&context.root, context.sdk()).ok_or_else(|| format!("No Gradle project was found in {}", context.root.display()))
+}
+
+fn not_run(e: std::io::Error) -> String {
+    format!("Failed to run Gradle - {e}")
+}
+
+/// 遍历项目与各模块的目录，不含源码与构建结果。
+fn walk_project(root: &Path, visit: &mut dyn FnMut(&Path, &str)) {
+    let skipped = |name: &str| name.starts_with('.') || matches!(name, "build" | "src" | "node_modules");
+    walk(root, DEPTH, &skipped, visit);
+}
+
+fn is_script(name: &str) -> bool {
+    name.ends_with(".gradle") || name.ends_with(".gradle.kts")
 }
 
 /// 初始化脚本为模块写入的文件的名称，与其中的写法一致。根项目的路径为空。
@@ -387,11 +414,13 @@ fn parse(modules: &Value) -> Vec<Variant> {
 /// Gradle 输出中说明失败原因的部分，没有时为最后几行。
 fn failure(output: &str) -> String {
     let lines: Vec<_> = output.lines().map(str::trim_end).filter(|line| !line.is_empty()).collect();
-    let Some(start) = lines.iter().position(|line| *line == "* What went wrong:") else {
-        return lines[lines.len().saturating_sub(3)..].join("\n");
-    };
-    let reason = lines[start + 1..].iter().take_while(|line| !line.starts_with("* "));
-    reason.copied().collect::<Vec<_>>().join("\n")
+    went_wrong(lines.iter().copied()).unwrap_or_else(|| lines[lines.len().saturating_sub(3)..].join("\n"))
+}
+
+/// Gradle 对失败原因的说明，没有时为 `None`。
+fn went_wrong<'a>(mut lines: impl Iterator<Item = &'a str>) -> Option<String> {
+    lines.find(|line| *line == "* What went wrong:")?;
+    Some(lines.take_while(|line| !line.starts_with("* ")).collect::<Vec<_>>().join("\n"))
 }
 
 #[cfg(test)]

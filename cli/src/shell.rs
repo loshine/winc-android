@@ -7,6 +7,8 @@ use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
+use crate::sdk::split_path;
+
 /// 内部使用的子命令，由 shell 运行，输出它的环境变量。
 pub const PRINT: &str = "print-environment";
 
@@ -29,8 +31,7 @@ impl Environment {
     }
 
     pub fn path_folders(&self) -> Vec<PathBuf> {
-        let folders = self.get("PATH").map(|path| std::env::split_paths(path).collect::<Vec<_>>()).unwrap_or_default();
-        folders.into_iter().filter(|folder| !folder.as_os_str().is_empty()).collect()
+        self.get("PATH").map(split_path).unwrap_or_default()
     }
 
     pub fn variables(&self) -> impl Iterator<Item = (&OsString, &OsString)> {
@@ -51,7 +52,7 @@ mod platform {
     use std::time::Duration;
 
     use crate::process::spawn_detached;
-    use crate::util::{env, spawn};
+    use crate::util::{env, quote, spawn};
 
     /// 配置文件也可能输出文字，结果在两个标记之间。
     const MARK: &[u8] = b"\0@@winc-environment@@\0";
@@ -61,10 +62,10 @@ mod platform {
 
     pub fn read(folder: &Path) -> io::Result<Vec<(OsString, OsString)>> {
         let shell = env("SHELL").unwrap_or_else(|| String::from("/bin/sh"));
-        let program = std::env::current_exe()?.to_string_lossy().replace('\'', r"'\''");
+        let program = quote(&std::env::current_exe()?.to_string_lossy());
         let mut command = Command::new(shell);
         // 许多工具只在交互式 shell 的配置文件中设置。
-        command.args(["-l", "-i", "-c", &format!("'{program}' {}", super::PRINT)]).current_dir(folder);
+        command.args(["-l", "-i", "-c", &format!("{program} {}", super::PRINT)]).current_dir(folder);
         command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
         // 交互式 shell 会争用终端，因此与终端脱离。
         let mut child = spawn_detached(&mut command)?;

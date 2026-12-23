@@ -3,19 +3,15 @@
 //! 只针对从 Winc 运行过的应用与它所在的设备，不推测，以免误删其他应用的数据。
 //! 同样只针对安装时的当前用户，工作资料等其他用户中的同一个应用不受影响。
 
-use std::time::Duration;
-
-use crate::adb::Adb;
+use crate::adb::{self, Adb};
 use crate::context::Context;
 use crate::gradle;
 use crate::logcat::Launched;
+use crate::util::in_parallel;
 
-use super::installer::NOUGAT;
 use super::launch::Launch;
 use super::saved::Saved;
 use super::target::{self, ReadyDevice};
-
-const TIMEOUT: Duration = Duration::from_secs(30);
 
 /// 子命令 `stop`。
 pub fn stop(context: &Context) -> Result<String, String> {
@@ -39,22 +35,15 @@ pub fn restart(context: &Context) -> Result<String, String> {
 /// 子命令 `uninstall`，连同数据一起删除。由 Winc 事先请用户确认。
 pub fn uninstall(context: &Context) -> Result<String, String> {
     each(context, |app| {
-        let failed = |e| format!("{app} was not uninstalled - {e}");
-        let mut args = vec!["-s", &app.device.serial, "uninstall"];
-        if app.device.sdk >= NOUGAT {
-            args.extend(["--user", "current"]);
-        }
-        args.push(&app.id);
-        let output = app.adb.run(TIMEOUT, &args).map_err(|e| failed(e.to_string()))?;
-        // 旧版本的 adb 失败时退出码也为 0。
-        if output.contains("Success") { Ok(format!("Uninstalled {app}")) } else { Err(failed(output.trim().to_owned())) }
+        app.device.uninstall(app.adb, &app.id, false).map_err(|e| format!("{app} was not uninstalled - {e}"))?;
+        Ok(format!("Uninstalled {app}"))
     })
 }
 
 /// 子命令 `clear-data`，权限也恢复为未授予。由 Winc 事先请用户确认。
 pub fn clear_data(context: &Context) -> Result<String, String> {
     each(context, |app| {
-        let output = app.shell(&format!("pm clear{} {}", app.user(), app.id))?;
+        let output = app.shell(&format!("pm clear{} {}", app.device.shell_user(), app.id))?;
         if output.contains("Success") {
             Ok(format!("Cleared the data of {app}"))
         } else {
@@ -70,12 +59,7 @@ fn each(context: &Context, action: impl Fn(&App) -> Result<String, String> + Syn
     if last.is_empty() {
         return Err(String::from("No app has been run from Winc in this project. Run it first."));
     }
-    let run = |app| App::find(adb, app).and_then(|app| action(&app));
-    let results: Vec<_> = std::thread::scope(|scope| {
-        let threads: Vec<_> = last.into_iter().map(|app| scope.spawn(|| run(app))).collect();
-        threads.into_iter().map(|thread| thread.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))).collect()
-    });
-    summarize(results)
+    summarize(in_parallel(last, |app| App::find(adb, app).and_then(|app| action(&app))))
 }
 
 /// 失败的排在前面。
@@ -103,26 +87,20 @@ impl<'a> App<'a> {
     fn find(adb: &'a Adb, app: Launched) -> Result<Self, String> {
         let app = Self { adb, device: target::connected(adb, &app.device)?, id: app.application_id };
         // 没有安装时，较新的系统以失败的退出码结束，较旧的没有输出。
-        let path = adb.run(TIMEOUT, &["-s", &app.device.serial, "shell", &format!("pm path{} {}", app.user(), app.id)]);
-        match path {
-            Err(crate::adb::Error::Failed(text)) if !text.starts_with("adb exited") => Err(format!("{app} is not available - {text}")),
+        match app.device.shell(adb, &format!("pm path{} {}", app.device.shell_user(), app.id)) {
             Ok(text) if text.contains("package:") => Ok(app),
-            Ok(_) | Err(crate::adb::Error::Failed(_)) => Err(format!("{} is not installed on {}.", app.id, app.device.name)),
+            Err(adb::Error::Failed(text)) => Err(format!("{app} is not available - {text}")),
+            Ok(_) | Err(adb::Error::Exited(_)) => Err(format!("{} is not installed on {}.", app.id, app.device.name)),
             Err(e) => Err(format!("{} is not available - {e}", app.device.name)),
         }
     }
 
     fn force_stop(&self) -> Result<(), String> {
-        self.shell(&format!("am force-stop{} {}", self.user(), self.id)).map(drop)
-    }
-
-    /// 设备上命令的参数，指定当前用户。较旧的 `pm` 只接受数字，不接受 `current`；更旧的系统不区分。
-    fn user(&self) -> &'static str {
-        if self.device.sdk >= NOUGAT { " --user $(am get-current-user)" } else { "" }
+        self.shell(&format!("am force-stop{} {}", self.device.shell_user(), self.id)).map(drop)
     }
 
     fn shell(&self, command: &str) -> Result<String, String> {
-        self.adb.run(TIMEOUT, &["-s", &self.device.serial, "shell", command]).map_err(|e| format!("{} - {e}", self.device.name))
+        self.device.shell(self.adb, command).map_err(|e| format!("{} - {e}", self.device.name))
     }
 }
 

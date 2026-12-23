@@ -1,16 +1,11 @@
 //! 在设备上启动应用：主界面、指定的界面或链接。
 
-use std::time::Duration;
-
 use crate::adb::Adb;
 use crate::context::Context;
-use crate::util::regex;
+use crate::util::{quote, regex};
 
-use super::installer::NOUGAT;
 use super::say;
-use super::target::ReadyDevice;
-
-const TIMEOUT: Duration = Duration::from_secs(30);
+use super::target::{NOUGAT, ReadyDevice};
 
 /// 启动的内容与附加的参数，默认为应用的主界面。
 #[derive(Default)]
@@ -29,7 +24,7 @@ impl<'a> Launch<'a> {
 
     /// 启动，返回启动的界面、链接或包名。没有主界面时返回 `None`。`namespace` 用来补全省略了包名的类名。
     pub fn start(&self, adb: &Adb, device: &ReadyDevice, id: &str, namespace: &str) -> Result<Option<String>, String> {
-        let shell = |command: &str| adb.run(TIMEOUT, &["-s", &device.serial, "shell", command]).map_err(|e| e.to_string());
+        let shell = |command: &str| device.shell(adb, command).map_err(|e| e.to_string());
         let start = |intent: &str, started: &str| {
             let output = shell(&format!("am start {intent} {}", self.flags)).map_err(|e| explain(&e).unwrap_or(e))?;
             explain(&output).map_or_else(|| Ok(Some(started.to_owned())), Err)
@@ -37,6 +32,7 @@ impl<'a> Launch<'a> {
         if is_link(self.target) {
             // 只由这个应用打开。较旧的系统不支持指定，可能让用户选择应用。
             let package = if device.sdk < NOUGAT { String::new() } else { format!(" -p {id}") };
+            // 链接可能含有 &，下面的内部类名称含有 $。
             let link = quote(self.target);
             return start(&format!("-a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d {link}{package}"), self.target);
         }
@@ -79,11 +75,6 @@ fn component(activity: &str, id: &str, namespace: &str) -> String {
         name if name.contains('.') => format!("{id}/{name}"),
         name => format!("{id}/{namespace}.{name}"),
     }
-}
-
-/// 使 shell 原样传递。内部类的名称含有 $，链接含有 &。
-fn quote(text: &str) -> String {
-    format!("'{}'", text.replace('\'', r"'\''"))
 }
 
 /// 每个界面占一行，形如 `包名/.类名`，其余行是说明。

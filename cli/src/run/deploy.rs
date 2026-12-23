@@ -5,6 +5,7 @@ use std::sync::{Mutex, PoisonError};
 use crate::adb::Adb;
 use crate::gradle::{Built, Gradle};
 use crate::logcat::Launched;
+use crate::util::in_parallel;
 
 use super::apk::{self, Apk};
 use super::launch::Launch;
@@ -34,11 +35,7 @@ impl Deployment<'_> {
     pub fn run(&self, targets: Vec<Target>) -> Result<Vec<Launched>, String> {
         let count = targets.len();
         let installed = Mutex::new(Vec::new());
-        let outcomes: Vec<_> = std::thread::scope(|scope| {
-            let installed = &installed;
-            let threads: Vec<_> = targets.into_iter().map(|target| scope.spawn(move || self.deploy(target, installed))).collect();
-            threads.into_iter().map(|thread| thread.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))).collect()
-        });
+        let outcomes = in_parallel(targets, |target| self.deploy(target, &installed));
         let mut started = Vec::new();
         let mut failures = Vec::new();
         for (name, outcome) in outcomes {

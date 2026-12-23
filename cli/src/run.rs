@@ -58,8 +58,8 @@ pub fn run(context: &Context) -> Result<String, String> {
 fn choose_variant(gradle: &Gradle, selected: &str) -> Result<String, String> {
     if !selected.is_empty() {
         // 上次的结果已经过时的话，由 Gradle 判断是否存在。
-        let gone = gradle.cached().is_some_and(|variants| variants.iter().all(|variant| variant.id() != selected));
-        if gone {
+        let is_known = gradle.last().iter().any(|variant| variant.id() == selected);
+        if !is_known && gradle.cached().is_some() {
             return Err(format!("The variant {selected} no longer exists. Use “Android: Select Variant” to choose another one."));
         }
         return Ok(selected.to_owned());

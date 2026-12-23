@@ -579,10 +579,9 @@ impl App {
         if !self.starting.insert(avd.clone()) {
             return;
         }
-        let log = self.state_folder.join("emulator").join(format!("{avd}.log"));
         let (poster, started) = (self.poster.clone(), device.clone());
         let on_exit = move |reason| poster.post(move |app| app.emulator_exited(&started, reason));
-        if let Err(e) = emulator.start(&avd, log, on_exit) {
+        if let Err(e) = emulator.start(&avd, on_exit) {
             self.emulator_exited(&device, Some(e.to_string()));
         }
     }

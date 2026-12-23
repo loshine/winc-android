@@ -10,11 +10,8 @@ use super::apk::Apk;
 use super::say;
 use super::target::ReadyDevice;
 
-const TIMEOUT: Duration = Duration::from_secs(30);
 /// 通过无线网络安装较大的应用可能需要几分钟。
 const INSTALL_TIMEOUT: Duration = Duration::from_secs(600);
-/// 从这个版本起可以只为当前用户安装，并能查询可以启动的界面。
-pub const NOUGAT: i32 = 24;
 
 /// 安装应用，保留已有的数据。需要先卸载已安装的应用时返回原因，见 [`replace`]。`flags` 是追加给 `adb install` 的参数，以空格分隔。
 pub fn install(adb: &Adb, device: &ReadyDevice, apk: &Apk, flags: &str) -> Result<Option<String>, String> {
@@ -30,7 +27,7 @@ pub fn replace(adb: &Adb, device: &ReadyDevice, apk: &Apk, flags: &str, reason: 
     if !confirm(&format!("{reason}\nUninstall {id} from {} for all users and delete its data?", device.name)) {
         return Err(String::from("The app was not installed."));
     }
-    adb.run(TIMEOUT, &["-s", &device.serial, "uninstall", id]).map_err(|e| format!("{id} was not uninstalled - {e}"))?;
+    device.uninstall(adb, id, true).map_err(|e| format!("{id} was not uninstalled - {e}"))?;
     adb_install(adb, device, apk, flags).map_err(|output| format!("The app was not installed. {}", Failure::of(&output).explain()))
 }
 
@@ -39,8 +36,8 @@ fn adb_install(adb: &Adb, device: &ReadyDevice, apk: &Apk, flags: &str) -> Resul
     let file = apk.file.to_string_lossy();
     // 允许只供测试的应用，它们不能通过其他方式安装。
     let mut args = vec!["-s", &device.serial, "install", "-r", "-t"];
-    if device.sdk >= NOUGAT && !flags.split_whitespace().any(|flag| flag == "--user") {
-        args.extend(["--user", "current"]);
+    if !flags.split_whitespace().any(|flag| flag == "--user") {
+        args.extend(device.user_args());
     }
     args.extend(flags.split_whitespace());
     args.push(&file);

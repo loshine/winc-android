@@ -26,6 +26,8 @@ pub struct Device {
     pub name: String,
     pub release: String,
     pub api: String,
+    /// 支持的处理器架构，优先的在前，没有连接时为空。
+    pub abis: Vec<String>,
     pub online: bool,
 }
 
@@ -37,6 +39,7 @@ impl Device {
             name: file_name(file),
             release: String::new(),
             api: String::new(),
+            abis: Vec::new(),
             online: true,
         }
     }
@@ -44,7 +47,7 @@ impl Device {
     /// 尚未启动的虚拟设备。
     pub fn of_avd(avd: Avd) -> Self {
         let name = avd_title(&avd.name);
-        Self { source: Source::Avd, avd: Some(avd.name), name, release: String::new(), api: avd.api, online: false }
+        Self { source: Source::Avd, avd: Some(avd.name), name, release: String::new(), api: avd.api, abis: Vec::new(), online: false }
     }
 
     /// 向已连接的设备查询。
@@ -82,12 +85,16 @@ impl Device {
         } else {
             format!("{manufacturer} {model}")
         };
+        // 较旧的系统只有后一个属性。
+        let abis = ["ro.product.cpu.abilist", "ro.product.cpu.abi"].iter().flat_map(|key| get(&[key], "").split(','));
+        let abis = abis.map(str::trim).filter(|abi| !abi.is_empty()).map(str::to_owned).collect();
         Self {
             source: Source::Serial(serial.to_owned()),
             avd: Some(avd).filter(|avd| !avd.is_empty()).map(str::to_owned),
             name,
             release: trim_zeros(get(&["ro.build.version.release"], "")),
             api: trim_zeros(get(&["ro.build.version.sdk_full", "ro.build.version.sdk"], "")),
+            abis,
             online: true,
         }
     }

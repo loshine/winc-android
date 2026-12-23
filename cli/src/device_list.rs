@@ -54,19 +54,26 @@ pub fn selected(context: &Context) -> Result<String, String> {
 
 /// 已连接设备的序列号。
 pub fn serials(adb: &Adb) -> Result<Vec<String>, String> {
-    adb.run(TIMEOUT, &["devices"]).map(|list| online(&list)).map_err(|e| e.to_string())
+    let list = adb.run(TIMEOUT, &["devices"]).map_err(|e| e.to_string())?;
+    Ok(listed(&list).filter(|(_, state)| *state == "device").map(|(serial, _)| serial.to_owned()).collect())
+}
+
+/// adb 是否列出这台设备，不论状态。
+pub fn is_listed(adb: &Adb, serial: &str) -> bool {
+    let list = adb.run(TIMEOUT, &["devices"]).unwrap_or_default();
+    listed(&list).any(|(other, _)| other == serial)
 }
 
 /// 正在运行 `avd` 的模拟器的序列号，包括系统还没有启动完成的。
 pub fn running(adb: &Adb, avd: &str) -> Option<String> {
     let list = adb.run(TIMEOUT, &["devices"]).unwrap_or_default();
-    let serials = list.lines().filter_map(|line| line.split_once('\t')).map(|(serial, _)| serial);
-    let mut emulators = serials.filter(|serial| serial.starts_with("emulator-"));
+    let mut emulators = listed(&list).map(|(serial, _)| serial).filter(|serial| serial.starts_with("emulator-"));
     emulators.find(|serial| device::avd_name(adb, serial, TIMEOUT).as_deref() == Some(avd)).map(str::to_owned)
 }
 
-fn online(list: &str) -> Vec<String> {
-    list.lines().filter_map(|line| line.trim_end().strip_suffix("\tdevice")).map(str::to_owned).collect()
+/// `adb devices` 列出的序列号与状态。
+fn listed(list: &str) -> impl Iterator<Item = (&str, &str)> {
+    list.lines().filter_map(|line| line.trim_end().split_once('\t'))
 }
 
 fn choose(wanted: &str, mut serials: Vec<String>) -> Result<String, String> {
@@ -95,8 +102,9 @@ mod tests {
     #[test]
     fn chooses_devices() {
         let list = "* daemon started successfully\nList of devices attached\nemulator-5554\tdevice\nabc\toffline\nd1\tunauthorized\nx:5555\tdevice\r\n\n";
-        let serials = online(list);
-        assert_eq!(serials, ["emulator-5554", "x:5555"]);
+        let states = [("emulator-5554", "device"), ("abc", "offline"), ("d1", "unauthorized"), ("x:5555", "device")];
+        assert_eq!(listed(list).collect::<Vec<_>>(), states);
+        let serials = vec![String::from("emulator-5554"), String::from("x:5555")];
         assert_eq!(choose("x:5555", serials.clone()).as_deref(), Ok("x:5555"));
         assert!(choose("abc", serials.clone()).is_err());
         assert!(choose("", serials.clone()).is_err());

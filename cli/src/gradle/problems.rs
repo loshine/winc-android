@@ -1,8 +1,9 @@
-//! 从 Gradle 的输出中找出错误所在的文件与行，整理成统一的格式，供 Winc 放入问题列表。
+//! 从 Gradle 的输出中找出错误所在的文件与行，整理成统一的格式，供 Winc 在终端中跳转到源码。
 //!
-//! Winc 只能用正则表达式逐行匹配，而各个工具的写法不同：Kotlin 的路径经过编码，合并 Manifest 的说明在下一行，
+//! Winc 只能逐行匹配，而各个工具的写法不同：Kotlin 的路径经过编码，合并 Manifest 的说明在下一行，
 //! 资源的位置是 Android Gradle 插件内部的名称，要查它的记录才能得到源文件。
 
+use std::cell::OnceCell;
 use std::collections::HashSet;
 use std::fmt;
 use std::fs;
@@ -14,7 +15,7 @@ use regex::Regex;
 use crate::json;
 use crate::util::walk;
 
-use super::{DEPTH, summary};
+use super::{DEPTH, is_script, summary, walk_project, went_wrong};
 
 /// 最多列出的数量，其余的通常由前面的引起。
 const MAX: usize = 100;
@@ -42,7 +43,7 @@ impl fmt::Display for Problem {
 /// 每行一个错误，没有时为空。`variant` 是正在构建的变体，`folder` 中的文件显示为相对路径。
 pub fn list(output: &str, root: &Path, variant: &str, folder: &Path) -> String {
     let folder = folder.canonicalize().unwrap_or_else(|_| folder.to_owned());
-    let problems = find(output, &Sources { root, variant });
+    let problems = find(output, &Sources::new(root, variant));
     let mut text = String::new();
     for problem in problems.iter().take(MAX) {
         let file = problem.file.canonicalize().unwrap_or_else(|_| problem.file.clone());
@@ -185,9 +186,8 @@ fn find(output: &str, sources: &Sources) -> Vec<Problem> {
         } else if let Some(found) = p.groovy.captures(line) {
             add(found[1].into(), number(&found[2]), Some(number(&found[4])), &found[3]);
         } else if let Some(found) = p.script.captures(line) {
-            let reason = lines[i + 1..].iter().skip_while(|line| **line != "* What went wrong:").skip(1);
-            let reason: Vec<_> = reason.take_while(|line| !line.starts_with("* ")).copied().collect();
-            scripts.push((PathBuf::from(&found[1]), number(&found[2]), summary(&reason.join("\n"))));
+            let reason = went_wrong(lines[i + 1..].iter().copied()).unwrap_or_default();
+            scripts.push((PathBuf::from(&found[1]), number(&found[2]), summary(&reason)));
         } else if let Some(found) = p.task.captures(line) {
             task = Some((found[1].to_owned(), found[2].to_owned()));
         } else if let Some(found) = p.sax.captures(line) {
@@ -252,14 +252,46 @@ fn decode(url: &str) -> String {
 struct Sources<'a> {
     root: &'a Path,
     variant: &'a str,
+    /// 所有模块的记录。错误可能很多，只查找一次。
+    records: OnceCell<Records>,
 }
 
-impl Sources<'_> {
+/// 一些模块的中间结果中的记录，用到时才查找，正在构建的变体在前。
+struct Records {
+    /// 模块存放中间结果的目录。
+    folders: Vec<PathBuf>,
+    /// 合并后的资源文件来自哪里，每个文件一份。
+    blames: OnceCell<Vec<PathBuf>>,
+    /// 目录在插件内部的名称，每行为名称、空格与目录。各变体有自己的记录，名称可能相同。
+    names: OnceCell<Vec<String>>,
+}
+
+impl Records {
+    fn new(folders: Vec<PathBuf>) -> Self {
+        Self { folders, blames: OnceCell::new(), names: OnceCell::new() }
+    }
+
+    /// 名称包含 `kind` 的目录里的全部文件。
+    fn files(&self, kind: &str) -> Vec<PathBuf> {
+        let mut files = Vec::new();
+        let kinds = self.folders.iter().flat_map(|folder| fs::read_dir(folder).into_iter().flatten().flatten());
+        for folder in kinds.filter(|entry| entry.file_name().to_string_lossy().contains(kind)) {
+            walk(&folder.path(), DEPTH, &|_| false, &mut |file, _| files.push(file.to_owned()));
+        }
+        files
+    }
+}
+
+impl<'a> Sources<'a> {
+    fn new(root: &'a Path, variant: &'a str) -> Self {
+        Self { root, variant, records: OnceCell::new() }
+    }
+
     /// `name` 是目录在插件内部的名称，`file` 是其中的路径。
     fn locate(&self, name: &str, file: &str, line: usize) -> Option<(PathBuf, usize)> {
-        let intermediates = self.intermediates();
-        let source = self.before_merge(&intermediates, &format!("{name}:/{file}"), line);
-        source.or_else(|| Some((self.named(&intermediates, name, file)?, line)))
+        let records = self.records.get_or_init(|| Records::new(self.intermediates()));
+        let source = self.before_merge(records, &format!("{name}:/{file}"), line);
+        source.or_else(|| Some((self.named(records, name, file)?, line)))
     }
 
     /// `file` 是由多个文件合并而成的中间结果时，返回源文件中的位置。
@@ -267,28 +299,30 @@ impl Sources<'_> {
         let text = file.to_string_lossy().replace('\\', "/");
         let (module, rest) = text.split_once("/build/intermediates/")?;
         let (_, merged) = rest.split_once("/merged.dir/")?;
-        self.before_merge(&[Path::new(module).join("build/intermediates")], &format!(":/{merged}"), line)
+        self.before_merge(&Records::new(vec![Path::new(module).join("build/intermediates")]), &format!(":/{merged}"), line)
     }
 
     /// `merged` 是合并后的文件在插件内部的名称，或其中的后一部分。
-    fn before_merge(&self, intermediates: &[PathBuf], merged: &str, line: usize) -> Option<(PathBuf, usize)> {
-        let stem = Path::new(merged).file_stem()?.to_string_lossy();
-        let blames = self.sort(records(intermediates, "merged_res_blame_folder", &format!("{stem}.json")));
-        let (source, line) = blames.iter().find_map(|blame| original(&fs::read_to_string(blame).ok()?, merged, line))?;
+    fn before_merge(&self, records: &Records, merged: &str, line: usize) -> Option<(PathBuf, usize)> {
+        let name = format!("{}.json", Path::new(merged).file_stem()?.to_string_lossy());
+        let blames = records.blames.get_or_init(|| self.sort(records.files("merged_res_blame_folder")));
+        let mut blames = blames.iter().filter(|blame| blame.file_name() == Some(name.as_ref()));
+        let (source, line) = blames.find_map(|blame| original(&fs::read_to_string(blame).ok()?, merged, line))?;
         let source = match source.split_once(":/") {
             // Windows 的盘符只有一个字母。
-            Some((name, file)) if name.len() > 1 => self.named(intermediates, name, file)?,
+            Some((name, file)) if name.len() > 1 => self.named(records, name, file)?,
             _ => source.into(),
         };
         Some((source, line))
     }
 
     /// 目录 `name` 中的文件。名称末尾的编号在增量构建后可能已经改变，因此编号相同的优先，其次只比较前面的部分。
-    fn named(&self, intermediates: &[PathBuf], name: &str, file: &str) -> Option<PathBuf> {
+    fn named(&self, records: &Records, name: &str, file: &str) -> Option<PathBuf> {
         let base = |name: &str| name.rsplit_once('-').map_or(name, |(base, _)| base).to_owned();
-        // 每行为名称、空格与目录。各变体有自己的记录，名称可能相同。
-        let maps = self.sort(records(intermediates, "source_set_path_map", "file-map.txt"));
-        let texts: Vec<_> = maps.iter().filter_map(|map| fs::read_to_string(map).ok()).collect();
+        let texts = records.names.get_or_init(|| {
+            let maps = self.sort(records.files("source_set_path_map"));
+            maps.iter().filter(|map| map.ends_with("file-map.txt")).filter_map(|map| fs::read_to_string(map).ok()).collect()
+        });
         let folders = || texts.iter().flat_map(|text| text.lines()).filter_map(|line| line.split_once(' '));
         let same = folders().filter(|(found, _)| *found == name);
         let similar = folders().filter(|(found, _)| base(found) == base(name));
@@ -313,9 +347,8 @@ impl Sources<'_> {
     /// 各模块存放中间结果的目录。
     fn intermediates(&self) -> Vec<PathBuf> {
         let mut folders = Vec::new();
-        let skipped = |name: &str| name.starts_with('.') || matches!(name, "build" | "src" | "node_modules");
-        walk(self.root, DEPTH, &skipped, &mut |file, name| {
-            if name.ends_with(".gradle") || name.ends_with(".gradle.kts") {
+        walk_project(self.root, &mut |file, name| {
+            if is_script(name) {
                 folders.extend(file.parent().map(|folder| folder.join("build/intermediates")));
             }
         });
@@ -334,20 +367,6 @@ impl Sources<'_> {
         files.sort_by_cached_key(rank);
         files
     }
-}
-
-/// `folders` 中名称包含 `kind` 的目录里的全部 `name` 文件。
-fn records(folders: &[PathBuf], kind: &str, name: &str) -> Vec<PathBuf> {
-    let mut files = Vec::new();
-    let kinds = folders.iter().flat_map(|folder| fs::read_dir(folder).into_iter().flatten().flatten());
-    for folder in kinds.filter(|entry| entry.file_name().to_string_lossy().contains(kind)) {
-        walk(&folder.path(), DEPTH, &|_| false, &mut |file, found| {
-            if found == name {
-                files.push(file.to_owned());
-            }
-        });
-    }
-    files
 }
 
 /// 合并后的文件中的一行来自哪里。记录中的行从 0 开始，同一文件的多段以逗号分隔。
@@ -376,7 +395,7 @@ mod tests {
     use super::*;
 
     fn problems(output: &str) -> Vec<String> {
-        let sources = Sources { root: Path::new("/none"), variant: "debug" };
+        let sources = Sources::new(Path::new("/none"), "debug");
         find(output, &sources).iter().map(ToString::to_string).collect()
     }
 
@@ -499,7 +518,7 @@ mod tests {
             {"source":"app-main-5:/values/s.xml","from":{"startLines":"-1"},"to":{"startLines":"2"}},
             {"source":"app-main-5:/values/t.xml","from":{"startLines":"1,2"},"to":{"startLines":"3,4","endLines":"3,6"}}]}]}"#;
         write("app/build/intermediates/merged_res_blame_folder/debug/out/multi-v2/values.json", blame);
-        let sources = Sources { root: &root, variant: "freeDebug" };
+        let sources = Sources::new(&root, "freeDebug");
         assert_eq!(sources.locate("app-main-5", "layout/l.xml", 4), Some((res.join("layout/l.xml"), 4)));
         assert_eq!(sources.locate("app-merge-1", "values/values.xml", 6), Some((res.join("values/t.xml"), 4)));
         // 编号已经改变，或文件不存在。
