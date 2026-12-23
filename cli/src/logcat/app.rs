@@ -143,6 +143,8 @@ pub struct App {
     selected: Option<Device>,
     /// 正在启动的虚拟设备的名称。
     starting: BTreeSet<String>,
+    /// 正在由 Gradle 读取包名。
+    syncing: bool,
     session: Option<Session>,
     /// 正在读取的设备。暂停后仍保留，设备断开或选择文件后为 `None`。
     connected: Option<Device>,
@@ -230,6 +232,7 @@ impl App {
             devices: Vec::new(),
             selected: None,
             starting: BTreeSet::new(),
+            syncing: false,
             session: None,
             connected: None,
             paused: false,
@@ -413,6 +416,23 @@ impl App {
             .filter_map(|open| open.popup.as_menu())
             .flat_map(|menu: &mut Menu| &mut menu.items)
             .find(|item| item.id == id)
+    }
+
+    // ---- 项目 ----
+
+    fn sync_project(&mut self) {
+        self.syncing = true;
+        let project = self.project.clone();
+        self.background(move |poster| {
+            let result = project.sync();
+            refresh_project(&project, poster);
+            poster.post(move |app| {
+                app.syncing = false;
+                if let Err(message) = result {
+                    app.notify(message, true, Vec::new());
+                }
+            });
+        });
     }
 
     // ---- 设备 ----

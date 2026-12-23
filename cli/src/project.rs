@@ -7,7 +7,8 @@ use std::sync::{Arc, RwLock};
 
 use regex::Regex;
 
-use crate::util::{file_name, regex};
+use crate::gradle::Gradle;
+use crate::util::{file_name, regex, walk};
 
 const MODULE_DEPTH: usize = 5;
 const BUILT_DEPTH: usize = 6;
@@ -20,6 +21,7 @@ struct Detected {
 
 pub struct Project {
     pub root: PathBuf,
+    gradle: Option<Gradle>,
     /// 用户在设置中填写了包名，不再自动识别。
     configured: bool,
     detected: RwLock<Detected>,
@@ -35,12 +37,19 @@ macro_rules! quoted {
 }
 
 impl Project {
-    /// `configured` 是用户填写的包名，以逗号分隔。
-    pub fn new(root: PathBuf, configured: &str) -> Self {
+    /// `sdk` 是用户填写的 SDK 位置，`configured` 是用户填写的包名，以逗号分隔。
+    pub fn new(root: PathBuf, sdk: Option<&str>, configured: &str) -> Self {
         let ids: BTreeSet<_> =
             configured.split(|c: char| c == ',' || c == ';' || c.is_whitespace()).filter(|id| !id.is_empty()).map(str::to_owned).collect();
         let configured = !ids.is_empty();
-        Self { root, configured, detected: RwLock::new(Detected { ids: Arc::new(ids), android: configured }), sources: RwLock::default() }
+        let gradle = Gradle::find(&root, sdk);
+        Self {
+            root,
+            gradle,
+            configured,
+            detected: RwLock::new(Detected { ids: Arc::new(ids), android: configured }),
+            sources: RwLock::default(),
+        }
     }
 
     pub fn application_ids(&self) -> Arc<BTreeSet<String>> {
@@ -51,11 +60,27 @@ impl Project {
         self.detected.read().unwrap_or_else(|e| e.into_inner()).android
     }
 
-    /// 重新识别包名，返回是否有变化。
+    /// 由 Gradle 读取包名，需要等待。随后应当 [`Self::refresh`]。
+    pub fn sync(&self) -> Result<(), String> {
+        self.gradle.as_ref().map_or(Ok(()), |gradle| gradle.load().map(drop))
+    }
+
+    /// 重新识别包名，返回是否有变化。优先使用 Gradle 报告的结果，构建脚本改动后还没有同步时只能推测。
     pub fn refresh(&self) -> bool {
         if self.configured {
             return false;
         }
+        let variants = self.gradle.as_ref().and_then(Gradle::cached).unwrap_or_default();
+        let (ids, android) =
+            if variants.is_empty() { self.guess() } else { (variants.into_iter().map(|variant| variant.application_id).collect(), true) };
+        let mut detected = self.detected.write().unwrap_or_else(|e| e.into_inner());
+        let changed = *detected.ids != ids || detected.android != android;
+        *detected = Detected { ids: Arc::new(ids), android };
+        changed
+    }
+
+    /// 从构建脚本与构建产物推测包名，以及是否是 Android 项目。
+    fn guess(&self) -> (BTreeSet<String>, bool) {
         let mut ids = BTreeSet::new();
         let mut android = false;
         let skipped = |name: &str| name.starts_with('.') || matches!(name, "build" | "src" | "node_modules" | "buildSrc");
@@ -64,10 +89,7 @@ impl Project {
                 android |= add_module(file, &mut ids);
             }
         });
-        let mut detected = self.detected.write().unwrap_or_else(|e| e.into_inner());
-        let changed = *detected.ids != ids || detected.android != android;
-        *detected = Detected { ids: Arc::new(ids), android };
-        changed
+        (ids, android)
     }
 
     /// 建立源文件名到路径的索引。
@@ -101,22 +123,6 @@ impl Project {
             }
         }
         files
-    }
-}
-
-/// 遍历目录中的文件，不跟随符号链接，跳过无法读取的目录。
-fn walk(folder: &Path, depth: usize, skipped: &dyn Fn(&str) -> bool, visit: &mut dyn FnMut(&Path, &str)) {
-    if depth == 0 {
-        return;
-    }
-    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-            visit(&entry.path(), &name);
-        } else if !skipped(&name) {
-            walk(&entry.path(), depth - 1, skipped, visit);
-        }
     }
 }
 

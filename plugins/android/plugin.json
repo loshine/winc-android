@@ -278,6 +278,42 @@
         "in": "terminal"
       },
       {
+        "id": "sync",
+        "title": "%command.sync%",
+        "shell": false,
+        "command": {
+          "default": "sh",
+          "windows": "powershell"
+        },
+        "args": {
+          "default": [
+            "${plugin:dir}/launcher/launch.sh",
+            "${plugin:dir}/launcher/checksums.txt",
+            "sync",
+            "--project",
+            "${project:root}",
+            "--sdk",
+            "${setting:sdkPath}"
+          ],
+          "windows": [
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            "${plugin:dir}/launcher/launch.ps1",
+            "${plugin:dir}/launcher/checksums.txt",
+            "sync",
+            "--project",
+            "${project:root}",
+            "--sdk",
+            "${setting:sdkPath}"
+          ]
+        },
+        "cwd": "${project:root}",
+        "save": "all",
+        "in": "terminal"
+      },
+      {
         "id": "screenshot",
         "title": "%command.screenshot%",
         "shell": false,

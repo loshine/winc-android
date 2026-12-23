@@ -31,6 +31,11 @@ impl Context {
         self.options.get(name).map_or("", |value| value.trim())
     }
 
+    /// 用户在设置中填写的 SDK 位置。
+    pub fn sdk(&self) -> Option<&str> {
+        Some(self.option("--sdk")).filter(|sdk| !sdk.is_empty())
+    }
+
     pub fn adb(&self) -> Result<&Adb, String> {
         self.adb.as_ref().ok_or_else(|| adb::NOT_FOUND.to_owned())
     }

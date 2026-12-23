@@ -1,0 +1,365 @@
+//! 从 Gradle 读取项目中的应用模块与变体。
+//!
+//! 执行项目自己的 Gradle，附加一个初始化脚本，由 Android Gradle 插件报告结果，不改动项目。
+//! 这可能需要几十秒，因此结果保存在数据目录中，构建脚本没有变化时直接使用。
+
+use std::fs::{self, File};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use crate::adb::find_program;
+use crate::context::Context;
+use crate::java;
+use crate::json::{self, Value};
+use crate::process::spawn_detached;
+use crate::sdk::{self, path_folders};
+use crate::util::{data_folder, env, file_name, hash, walk, write_atomically};
+
+const SCRIPT: &str = include_str!("gradle/model.init.gradle");
+const TASK: &str = "wincAndroidModel";
+const DEPTH: usize = 8;
+/// 存放构建逻辑的目录，其中的源码也会影响变体。
+const BUILD_LOGIC: [&str; 2] = ["buildSrc", "build-logic"];
+
+/// 应用模块的一个变体。
+#[derive(Clone, PartialEq, Debug)]
+pub struct Variant {
+    /// Gradle 中的路径，如 `:app`，根项目为 `:`。
+    pub module: String,
+    pub name: String,
+    pub application_id: String,
+    /// 是否是模块默认的变体，每个模块有一个。
+    pub default: bool,
+}
+
+impl Variant {
+    /// 用来选择它的文字，如 `:app:freeDebug`。
+    pub fn id(&self) -> String {
+        format!("{}:{}", self.module.trim_end_matches(':'), self.name)
+    }
+}
+
+pub struct Gradle {
+    root: PathBuf,
+    /// 用户填写的 SDK 位置。
+    sdk: Option<String>,
+    /// 保存结果的目录，以及其中属于这个项目的文件的名称。
+    folder: PathBuf,
+    key: String,
+}
+
+impl Gradle {
+    /// `project` 可以是 Gradle 项目、其中的模块，或 Android 部分在 `android` 目录中的 Flutter 与 React Native 项目。
+    pub fn find(project: &Path, sdk: Option<&str>) -> Option<Self> {
+        let is_root = |folder: &Path| ["settings.gradle.kts", "settings.gradle"].iter().any(|name| folder.join(name).is_file());
+        let inner = project.join("android");
+        let root =
+            if is_root(project) || !is_root(&inner) { project.ancestors().find(|folder| is_root(folder))?.to_owned() } else { inner };
+        let key = format!("{:x}", hash(&root.to_string_lossy()));
+        Some(Self { root, sdk: sdk.map(str::to_owned), folder: data_folder().join("gradle"), key })
+    }
+
+    fn file(&self, extension: &str) -> PathBuf {
+        self.folder.join(format!("{}.{extension}", self.key))
+    }
+
+    /// 上次读取的结果，构建脚本有变化时为 `None`。
+    pub fn cached(&self) -> Option<Vec<Variant>> {
+        let saved = json::parse(&fs::read_to_string(self.file("json")).ok()?).ok()?;
+        (saved.get("fingerprint").as_str() == Some(&self.fingerprint())).then(|| parse(saved.get("modules")))
+    }
+
+    /// 读取变体，构建脚本没有变化时使用上次的结果。
+    ///
+    /// 由不受影响的进程执行 Gradle，本进程提前结束时它仍会完成，下次就能用上。
+    pub fn load(&self) -> Result<Vec<Variant>, String> {
+        if let Some(variants) = self.cached() {
+            return Ok(variants);
+        }
+        let failed = |e: std::io::Error| format!("Failed to sync the project - {e}");
+        let mut command = Command::new(std::env::current_exe().map_err(failed)?);
+        command.args(["sync", "--quiet", "true", "--reuse", "true", "--project"]).arg(&self.root);
+        command.arg("--sdk").args(&self.sdk);
+        command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+        let output = spawn_detached(&mut command).and_then(|child| child.wait_with_output()).map_err(failed)?;
+        if !output.status.success() {
+            return Err(String::from_utf8_lossy(&output.stderr).trim().to_owned());
+        }
+        self.cached().ok_or_else(|| String::from("The build scripts changed while they were being read. Try again."))
+    }
+
+    /// 执行 Gradle 读取。`quiet` 为 `false` 时在终端中显示它的输出；`reuse` 表示其他进程刚读取过时使用其结果。
+    fn sync(&self, quiet: bool, reuse: bool) -> Result<Vec<Variant>, String> {
+        let failed = |e: std::io::Error| format!("Failed to sync the project - {e}");
+        fs::create_dir_all(&self.folder).map_err(failed)?;
+        // 同一项目同时只读取一次，进程结束时锁自动释放。
+        let lock = File::create(self.file("lock")).map_err(failed)?;
+        lock.lock().map_err(failed)?;
+        if reuse && let Some(variants) = self.cached() {
+            return Ok(variants);
+        }
+        // 读取期间的改动留到下次。
+        let fingerprint = self.fingerprint();
+        let output = self.folder.join(&self.key);
+        // 上次可能没有正常结束。
+        let _ = fs::remove_dir_all(&output);
+        fs::create_dir_all(&output).map_err(failed)?;
+        let result = self.run(&output, quiet).and_then(|()| read_modules(&output).map_err(failed));
+        if let Err(e) = fs::remove_dir_all(&output) {
+            crate::log::warn(format_args!("Failed to delete {}", output.display()), e);
+        }
+        let modules = result?;
+        let saved = Value::object([("fingerprint", fingerprint.as_str().into()), ("modules", modules.clone())]);
+        write_atomically(&self.file("json"), &saved.to_string()).map_err(failed)?;
+        Ok(parse(&modules))
+    }
+
+    fn run(&self, output: &Path, quiet: bool) -> Result<(), String> {
+        let failed = |e: std::io::Error| format!("Failed to run Gradle - {e}");
+        // 路径与内容都不变，Gradle 才能重复使用配置缓存。
+        let script = self.folder.join("model.init.gradle");
+        if fs::read_to_string(&script).ok().as_deref() != Some(SCRIPT) {
+            write_atomically(&script, SCRIPT).map_err(failed)?;
+        }
+        let mut property = std::ffi::OsString::from("-Dwinc.android.model=");
+        property.push(output);
+        let mut command = self.command()?;
+        command.arg("--init-script").arg(&script).arg(property).arg(TASK);
+        let log = self.file("log");
+        if quiet {
+            // 不能用管道：Gradle 的守护进程可能一直占用它。
+            let file = File::create(&log).map_err(failed)?;
+            command.arg("--console=plain").stdin(Stdio::null()).stdout(file.try_clone().map_err(failed)?).stderr(file);
+        }
+        match command.status().map_err(failed)? {
+            status if status.success() => Ok(()),
+            _ if quiet => {
+                let text = fs::read(&log).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).unwrap_or_default();
+                Err(format!("Gradle could not read the project.\n{}", failure(&text)))
+            }
+            _ => Err(String::from("Gradle could not read the project. See the messages above.")),
+        }
+    }
+
+    /// 项目自带的 Gradle，没有时用 `PATH` 中的。
+    fn command(&self) -> Result<Command, String> {
+        let wrapper = self.root.join(if cfg!(windows) { "gradlew.bat" } else { "gradlew" });
+        let mut command = if !wrapper.is_file() {
+            let folders = path_folders();
+            let batch = || folders.iter().map(|folder| folder.join("gradle.bat")).find(|file| cfg!(windows) && file.is_file());
+            let program = find_program("gradle", folders.clone()).or_else(batch);
+            Command::new(program.ok_or_else(|| format!("{} was not found in {}", file_name(&wrapper), self.root.display()))?)
+        } else if cfg!(windows) {
+            Command::new(wrapper)
+        } else {
+            // 从版本库取出的文件可能没有执行权限。
+            let mut command = Command::new("sh");
+            command.arg(wrapper);
+            command
+        };
+        command.current_dir(&self.root);
+        if let Some(java) = java::home_for_gradle() {
+            command.env("JAVA_HOME", java);
+        }
+        // 项目的 local.properties 优先于环境变量。从桌面启动的 Winc 可能没有这些变量。
+        if (self.sdk.is_some() || (env("ANDROID_HOME").is_none() && env("ANDROID_SDK_ROOT").is_none()))
+            && let Some(sdk) = sdk::folders(self.sdk.as_deref(), &self.root).into_iter().find(|folder| folder.is_dir())
+        {
+            // 两个变量不一致时 Android Gradle 插件会报错。
+            command.env("ANDROID_HOME", sdk).env_remove("ANDROID_SDK_ROOT");
+        }
+        Ok(command)
+    }
+
+    /// 构建脚本的内容的摘要。切换分支后再切回来，仍可使用原来的结果。
+    fn fingerprint(&self) -> String {
+        let mut files = Vec::new();
+        let skipped = |name: &str| name.starts_with('.') || matches!(name, "build" | "src" | "node_modules");
+        walk(&self.root, DEPTH, &skipped, &mut |file, name| {
+            let is_script = [".gradle", ".gradle.kts", ".versions.toml"].iter().any(|suffix| name.ends_with(suffix));
+            if is_script || matches!(name, "gradle.properties" | "gradle-wrapper.properties") {
+                files.push(file.to_owned());
+            }
+        });
+        for folder in BUILD_LOGIC {
+            let skipped = |name: &str| name.starts_with('.') || name == "build";
+            walk(&self.root.join(folder), usize::MAX, &skipped, &mut |file, _| files.push(file.to_owned()));
+        }
+        files.sort();
+        files.dedup();
+        let mut hasher = DefaultHasher::new();
+        SCRIPT.hash(&mut hasher);
+        for file in files {
+            file.strip_prefix(&self.root).unwrap_or(&file).hash(&mut hasher);
+            // 读取期间可能被删除，与不存在相同。
+            fs::read(&file).unwrap_or_default().hash(&mut hasher);
+        }
+        format!("{:016x}", hasher.finish())
+    }
+
+    /// 显示给用户的模块名称。
+    fn title(&self, module: &str) -> String {
+        if module == ":" { file_name(&self.root) } else { module.trim_start_matches(':').to_owned() }
+    }
+}
+
+/// 子命令 `sync`：重新读取并列出结果。选项 `--quiet` 与 `--reuse` 只由 [`Gradle::load`] 使用。
+pub fn sync(context: &Context) -> Result<String, String> {
+    let gradle = find(context)?;
+    let quiet = context.option("--quiet") == "true";
+    let variants = gradle.sync(quiet, context.option("--reuse") == "true")?;
+    let mut out = String::new();
+    for (i, variant) in variants.iter().enumerate() {
+        if i == 0 || variants[i - 1].module != variant.module {
+            out += &format!("\n{}\n", gradle.title(&variant.module));
+        }
+        let mark = if variant.default { " (default)" } else { "" };
+        out += &format!("  {}{mark} - {}\n", variant.name, variant.application_id);
+    }
+    Ok(if out.is_empty() { format!("\n{NO_MODULES}\n") } else { out })
+}
+
+/// 子命令 `variants`：每行一个变体，依次为 [`Variant::id`]、制表符与名称，模块默认的变体在前。
+///
+/// 供 Winc 的对话框使用，它等待的时间可能有限，见 [`Gradle::load`]。
+pub fn variants(context: &Context) -> Result<String, String> {
+    let gradle = find(context)?;
+    let variants = gradle.load()?;
+    if variants.is_empty() {
+        return Err(NO_MODULES.to_owned());
+    }
+    let line = |variant: &Variant| {
+        format!("{}\t{} · {} · {}\n", variant.id(), gradle.title(&variant.module), variant.name, variant.application_id)
+    };
+    Ok(variants.iter().map(line).collect())
+}
+
+const NO_MODULES: &str = "The project has no Android app modules.";
+
+fn find(context: &Context) -> Result<Gradle, String> {
+    Gradle::find(&context.root, context.sdk()).ok_or_else(|| format!("No Gradle project was found in {}", context.root.display()))
+}
+
+/// 初始化脚本为每个应用模块写一个文件。
+fn read_modules(folder: &Path) -> std::io::Result<Value> {
+    let mut modules = Vec::new();
+    for entry in fs::read_dir(folder)? {
+        modules.push(json::parse(&fs::read_to_string(entry?.path())?).map_err(std::io::Error::other)?);
+    }
+    Ok(Value::Array(modules))
+}
+
+/// 模块按路径排列，其中默认的变体在前，其余按名称排列。
+fn parse(modules: &Value) -> Vec<Variant> {
+    let mut variants = Vec::new();
+    for module in modules.items() {
+        let path = module.get("module").as_str().unwrap_or_default();
+        let all = module.get("variants").items();
+        let text = |variant: &Value, key: &str| variant.get(key).as_str().unwrap_or_default().to_owned();
+        // 与 Android Studio 相同：优先使用构建脚本中指定的，其次是 debug 与名称最靠前的。
+        let mut types: Vec<_> = module.get("defaultBuildTypes").strings().collect();
+        if types.is_empty() {
+            types.push(String::from("debug"));
+        }
+        let flavors: Vec<_> = module.get("defaultFlavors").strings().collect();
+        let order = |variant: &&Value| {
+            let others = variant.get("flavors").strings().filter(|flavor| !flavors.contains(flavor)).count();
+            (!types.contains(&text(variant, "buildType")), others, text(variant, "name"))
+        };
+        let default = all.iter().min_by_key(order).map(|variant| text(variant, "name"));
+        variants.extend(all.iter().map(|variant| {
+            let name = text(variant, "name");
+            let default = default.as_ref() == Some(&name);
+            Variant { module: path.to_owned(), name, application_id: text(variant, "applicationId"), default }
+        }));
+    }
+    variants.sort_by(|a, b| (&a.module, !a.default, &a.name).cmp(&(&b.module, !b.default, &b.name)));
+    variants
+}
+
+/// Gradle 输出中说明失败原因的部分，没有时为最后几行。
+fn failure(output: &str) -> String {
+    let lines: Vec<_> = output.lines().map(str::trim_end).filter(|line| !line.is_empty()).collect();
+    let Some(start) = lines.iter().position(|line| *line == "* What went wrong:") else {
+        return lines[lines.len().saturating_sub(3)..].join("\n");
+    };
+    let reason = lines[start + 1..].iter().take_while(|line| !line.starts_with("* "));
+    reason.copied().collect::<Vec<_>>().join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn module(path: &str, types: &str, flavors: &str, variants: &[(&str, &str, &str)]) -> String {
+        let variants: Vec<_> = variants
+            .iter()
+            .map(|(name, kind, flavors)| {
+                format!(r#"{{"name":"{name}","buildType":"{kind}","flavors":[{flavors}],"applicationId":"com.{name}"}}"#)
+            })
+            .collect();
+        let variants = variants.join(",");
+        format!(r#"{{"module":"{path}","defaultBuildTypes":[{types}],"defaultFlavors":[{flavors}],"variants":[{variants}]}}"#)
+    }
+
+    #[test]
+    fn chooses_default_variants() {
+        let names = |module: String| {
+            let variants = parse(&json::parse(&format!("[{module}]")).unwrap());
+            assert_eq!(variants.iter().filter(|variant| variant.default).count(), 1);
+            variants.into_iter().map(|variant| variant.name).collect::<Vec<_>>()
+        };
+        let flavored = [
+            ("paidDebug", "debug", r#""paid""#),
+            ("freeRelease", "release", r#""free""#),
+            ("demoDebug", "debug", r#""demo""#),
+            ("freeDebug", "debug", r#""free""#),
+        ];
+        assert_eq!(names(module(":a", "", "", &flavored)), ["demoDebug", "freeDebug", "freeRelease", "paidDebug"]);
+        assert_eq!(names(module(":a", "", r#""free""#, &flavored))[0], "freeDebug");
+        assert_eq!(names(module(":a", r#""release""#, "", &flavored))[0], "freeRelease");
+        assert_eq!(names(module(":a", "", "", &[("release", "release", ""), ("beta", "beta", "")])), ["beta", "release"]);
+    }
+
+    #[test]
+    fn names_variants() {
+        let modules = [module(":b:c", "", "", &[("debug", "debug", "")]), module(":", "", "", &[("debug", "debug", "")])].join(",");
+        let ids: Vec<_> = parse(&json::parse(&format!("[{modules}]")).unwrap()).iter().map(Variant::id).collect();
+        assert_eq!(ids, [":debug", ":b:c:debug"]);
+    }
+
+    #[test]
+    fn explains_failures() {
+        let output = "FAILURE: Build failed with an exception.\n\n* Where:\nBuild file 'x'\n\n* What went wrong:\nPlugin was not found.\n\n- Core\n\n* Try:\n> Run\n";
+        assert_eq!(failure(output), "Plugin was not found.\n- Core");
+        assert_eq!(failure("a\n\nERROR: JAVA_HOME is not set\n"), "a\nERROR: JAVA_HOME is not set");
+        assert_eq!(failure(""), "");
+    }
+
+    #[test]
+    fn finds_root_and_changes() {
+        let folder = std::env::temp_dir().join(format!("winc-gradle-{}", std::process::id()));
+        let android = folder.join("flutter/android");
+        fs::create_dir_all(android.join("app/src/main")).unwrap();
+        fs::create_dir_all(android.join("buildSrc/src")).unwrap();
+        fs::write(android.join("settings.gradle"), "").unwrap();
+        let root = |project: &Path| Gradle::find(project, None).map(|gradle| gradle.root);
+        assert_eq!(root(&folder.join("flutter")), Some(android.clone()));
+        assert_eq!(root(&android.join("app")), Some(android.clone()));
+        assert_eq!(root(&folder), None);
+
+        let gradle = Gradle::find(&android, None).unwrap();
+        let first = gradle.fingerprint();
+        fs::write(android.join("app/src/main/Main.kt"), "").unwrap();
+        assert_eq!(gradle.fingerprint(), first);
+        for file in ["app/build.gradle.kts", "buildSrc/src/Plugin.kt"] {
+            let before = gradle.fingerprint();
+            fs::write(android.join(file), "x").unwrap();
+            assert_ne!(gradle.fingerprint(), before, "{file}");
+            fs::remove_file(android.join(file)).unwrap();
+            assert_eq!(gradle.fingerprint(), before, "{file}");
+        }
+        fs::remove_dir_all(&folder).unwrap();
+    }
+}

@@ -27,13 +27,14 @@ mod zip;
 
 use crate::context::Context;
 use crate::project::Project;
+use crate::util::data_folder;
 use state::State;
 
 /// 打开 Logcat，直到用户退出。选项 `--application-id` 是用户填写的包名。
 pub fn run(context: Context) -> Result<String, String> {
-    let project = Project::new(context.root.clone(), context.option("--application-id"));
+    let project = Project::new(context.root.clone(), context.sdk(), context.option("--application-id"));
     project.refresh();
-    let folder = state::default_folder();
+    let folder = data_folder();
     let state = State::new(&folder, &context.root);
     app::run(context.adb, context.emulator, project, state, folder).map(|()| String::new()).map_err(|e| e.to_string())
 }

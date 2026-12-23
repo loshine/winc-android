@@ -2,12 +2,11 @@
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::json::{self, Value};
 use crate::logcat::format::Format;
-use crate::util::{config_home, env, hash, home};
+use crate::util::{hash, write_atomically};
 
 const DEFAULT_BUFFER: usize = 1024 * 1024;
 pub const MAX_BUFFER: usize = 100 * 1024 * 1024;
@@ -179,36 +178,7 @@ fn read(file: &Path) -> Value {
 
 /// 写入失败只影响下次启动，不打断查看日志。
 fn save(file: &Path, value: &Value) {
-    if let Err(e) = write(file, value) {
+    if let Err(e) = write_atomically(file, &value.to_string()) {
         crate::log::warn(format_args!("Failed to save {}", file.display()), e);
     }
-}
-
-/// 先写临时文件再替换，避免并行的标签页读到写了一半的内容。
-fn write(file: &Path, value: &Value) -> io::Result<()> {
-    if let Some(folder) = file.parent() {
-        fs::create_dir_all(folder)?;
-    }
-    let temp = file.with_extension(format!("{}.tmp", std::process::id()));
-    let result = fs::write(&temp, value.to_string()).and_then(|()| fs::rename(&temp, file));
-    if result.is_err() {
-        // 临时文件可能没有创建成功，删除失败时没有别的事可做。
-        let _ = fs::remove_file(&temp);
-    }
-    result
-}
-
-/// 各系统的用户配置目录。
-pub fn default_folder() -> PathBuf {
-    if let Some(folder) = env("WINC_ANDROID_HOME") {
-        return PathBuf::from(folder);
-    }
-    let base = if cfg!(windows) {
-        env("APPDATA").map_or_else(home, PathBuf::from)
-    } else if cfg!(target_os = "macos") {
-        home().join("Library/Application Support")
-    } else {
-        config_home()
-    };
-    base.join("winc-android")
 }

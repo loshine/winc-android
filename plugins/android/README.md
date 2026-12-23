@@ -70,12 +70,16 @@ It runs on macOS (Apple silicon and Intel), Linux (x86_64 and ARM64) and Windows
 ## Settings
 
 * **Android SDK Path**: set this if `adb` is not found.
-* **Application ID**: packages matched by `package:mine`, separated by commas. When empty they are detected from build outputs and `build.gradle(.kts)`.
+* **Application ID**: packages matched by `package:mine`, separated by commas. When empty they are the ones reported by Gradle, see below. Until the project has been synced, they are guessed from build outputs and `build.gradle(.kts)`.
 * **Screenshot file name**, **Recording file name**: can include the date, time and project name, in the same format as Android Studio.
 
 The buffer size, ignored tags and apps, and other Logcat settings are in ⚙ in the Logcat toolbar.
 
 A project opened in Logcat for the first time shows only the logs of its own app (`package:mine`), whose package names are detected.
+
+## Syncing with Gradle
+
+Run **Android: Sync Project with Gradle Files** to read the app modules, variants and application IDs from the project's own Gradle. This needs Android Gradle plugin 7.0 or later and does not change your project. The result is kept until the build scripts change. When the package names cannot be guessed, **Sync now** in Logcat does the same.
 
 ## Differences from Android Studio
 
@@ -95,6 +99,7 @@ The plugin asks to run `sh` (macOS, Linux) and `powershell` (Windows). They run 
 
 * `adb` to list devices and read logs and processes. It clears logs, takes screenshots, records the screen, or stops, kills or crashes an app, only when you choose that action. Recording changes the device's "Show taps" setting to match your choice and restores it afterwards. The recording is stored on the device until it has been copied to your computer.
 * `emulator` from the Android SDK, only when you choose an emulator to start. Its output is saved in the plugin's data folder, so that Logcat can show why it failed to start.
+* The project's `gradlew`, or `gradle` if there is none, only when you sync the project. Like in Android Studio, this runs the build scripts of the project. If no Java is found, the one in Android Studio is used.
 * `winc` to open source files and exported logs.
 * The system's open command to open links from the log in your browser, and to open screenshots and recordings or show them in their folder.
 * The system's clipboard command to copy screenshots: `osascript` on macOS, `powershell` on Windows, and `wl-copy` or `xclip` on Linux, which you need to install.

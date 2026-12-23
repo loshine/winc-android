@@ -1,0 +1,48 @@
+// 由 winc-android 附加到构建中，把每个应用模块的变体写入系统属性 winc.android.model 指定的目录，不改动项目。
+// 需要 AGP 7.0 或更高版本。任务兼容配置缓存，因此闭包只能引用局部变量。
+
+def configure = { project ->
+    def name = 'wincAndroidModel'
+    // 没有应用模块时也能执行这个任务。
+    if (project.path == ':') project.tasks.register(name)
+    project.plugins.withId('com.android.application') {
+        def path = project.path
+        def android = project.extensions.getByName('android')
+        def components = project.extensions.findByName('androidComponents')
+        if (components == null) throw new GradleException('The Winc Android plugin needs Android Gradle plugin 7.0 or later.')
+        def variants = []
+        def defaults = [types: [], flavors: []]
+        components.finalizeDsl {
+            defaults.types.addAll(android.buildTypes.findAll { it.default }*.name)
+            defaults.flavors.addAll(android.productFlavors.findAll { it.default }*.name)
+        }
+        components.onVariants(components.selector().all()) { variant ->
+            variants << [
+                name: variant.name,
+                buildType: variant.buildType,
+                flavors: variant.productFlavors.collect { it.second },
+                applicationId: variant.applicationId,
+            ]
+        }
+        def task = path == ':' ? project.tasks.named(name) : project.tasks.register(name)
+        task.configure {
+            doLast {
+                def model = [
+                    module: path,
+                    defaultBuildTypes: defaults.types,
+                    defaultFlavors: defaults.flavors,
+                    variants: variants.collect { it + [applicationId: it.applicationId.get()] },
+                ]
+                def file = path == ':' ? 'root' : path.substring(1).replace(':', '.')
+                new File(System.getProperty('winc.android.model'), file + '.json').setText(groovy.json.JsonOutput.toJson(model), 'UTF-8')
+            }
+        }
+    }
+}
+
+// 隔离项目模式只允许前一种写法，它从 Gradle 8.8 起才有。
+if (gradle.metaClass.respondsTo(gradle, 'getLifecycle')) {
+    gradle.lifecycle.beforeProject(configure)
+} else {
+    gradle.allprojects(configure)
+}

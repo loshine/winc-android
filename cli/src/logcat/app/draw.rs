@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use super::{App, Command, Focus, Hot, MINE, Notification, refresh_project};
+use super::{App, Command, Focus, Hot, MINE, Notification};
 use crate::adb;
 use crate::device::Device;
 use crate::logcat::filter_lexer;
@@ -357,12 +357,12 @@ impl App {
             row = self.draw_banner(theme, row, "All logs entries are hidden by the filter", Some(("Clear filter", clear)));
         }
         if missing_ids {
-            let sync: Command = Rc::new(|app| {
-                let project = app.project.clone();
-                app.background(move |poster| refresh_project(&project, poster));
-            });
-            let text = "Could not detect project package names. Is the project synced?";
-            row = self.draw_banner(theme, row, text, Some(("Sync now", sync)));
+            row = if self.syncing {
+                self.draw_banner(theme, row, "Syncing the project with Gradle…", None)
+            } else {
+                let text = "Could not detect project package names. Is the project synced?";
+                self.draw_banner(theme, row, text, Some(("Sync now", Rc::new(Self::sync_project))))
+            };
         }
         if self.paused {
             row = self.draw_banner(theme, row, "Logcat is paused", None);

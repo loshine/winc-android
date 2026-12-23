@@ -53,7 +53,7 @@ mod tests {
 
     #[test]
     fn finds_urls_after_any_text() {
-        let project = Project::new(std::path::PathBuf::new(), "");
+        let project = Project::new(std::path::PathBuf::new(), None, "");
         let urls = |text| find(text, &project).into_iter().map(|link| text[link.from..link.to].to_owned()).collect::<Vec<_>>();
         assert_eq!(urls("详见https://a.b/c，(http://x.y/?q=1)."), ["https://a.b/c，", "http://x.y/?q=1"]);
         assert!(urls("xhttps://a.b ftp://c").is_empty());

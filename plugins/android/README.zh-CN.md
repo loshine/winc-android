@@ -68,12 +68,16 @@
 ## 设置
 
 * **Android SDK 路径**：自动查找不到 `adb` 时填写。
-* **应用包名**：`package:mine` 对应的包名，多个用逗号分隔。留空时从构建产物和 `build.gradle(.kts)` 识别。
+* **应用包名**：`package:mine` 对应的包名，多个用逗号分隔。留空时使用 Gradle 报告的包名，见下文；还没有同步时，从构建产物和 `build.gradle(.kts)` 推测。
 * **截图文件名**、**录屏文件名**：可包含日期、时间与项目名，写法同 Android Studio。
 
 缓冲区大小、忽略的标签与应用等选项在 Logcat 左侧的 ⚙ 中。
 
 项目首次打开 Logcat 时，自动检测包名，只显示本项目应用的日志（即 `package:mine`）。
+
+## 同步 Gradle 项目
+
+运行命令「Android：同步 Gradle 项目」，由项目自己的 Gradle 报告应用模块、变体与包名。需要 Android Gradle 插件 7.0 或更高版本，不会改动项目。结果会保留到构建脚本变化为止。推测不出包名时，点击 Logcat 中的 **Sync now** 效果相同。
 
 ## 与 Android Studio 的差别
 
@@ -93,6 +97,7 @@ Winc 的插件不能绘制自己的面板，因此 Logcat 是终端里的全屏�
 
 * `adb`：列出设备、读取日志与进程。选择相应操作时才会清除日志、截图、录屏，或停止、结束、崩溃应用。录屏时会按所选项临时更改设备的“显示点按操作反馈”设置，结束后恢复；录像先存放在设备上，取回后删除。
 * Android SDK 中的 `emulator`：只在选择启动模拟器时运行。输出保存在插件的数据目录中，用来说明启动失败的原因。
+* 项目的 `gradlew`，没有时为 `gradle`：只在同步项目时运行。与 Android Studio 一样，这会执行项目的构建脚本。找不到 Java 时使用 Android Studio 自带的。
 * `winc`：打开源码与导出的文件。
 * 系统的打开命令：在浏览器中打开日志里的网址，打开或在文件夹中显示截图与录像。
 * 系统的剪贴板命令：复制截图。macOS 为 `osascript`，Windows 为 `powershell`，Linux 为 `wl-copy` 或 `xclip`，需要自行安装。

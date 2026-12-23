@@ -12,6 +12,7 @@
   "setting.recordingName.title": "录屏文件名",
   "setting.recordingName.description": "写法与截图文件名相同。",
   "command.logcat": "Android：打开 Logcat",
+  "command.sync": "Android：同步 Gradle 项目",
   "command.screenshot": "Android：截图",
   "command.recording": "Android：录屏",
   "button.logcat": "Logcat",

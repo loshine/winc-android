@@ -1,5 +1,7 @@
 //! 各模块共用的小工具。
 
+use std::fs;
+use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -146,4 +148,49 @@ impl Needle {
             self.folded.iter().all(|&c| rest.next() == Some(c))
         })
     }
+}
+
+/// 遍历目录中的文件，不跟随符号链接，跳过无法读取的目录。
+pub fn walk(folder: &Path, depth: usize, skipped: &dyn Fn(&str) -> bool, visit: &mut dyn FnMut(&Path, &str)) {
+    if depth == 0 {
+        return;
+    }
+    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            visit(&entry.path(), &name);
+        } else if !skipped(&name) {
+            walk(&entry.path(), depth - 1, skipped, visit);
+        }
+    }
+}
+
+/// 先写临时文件再替换，避免其他进程读到写了一半的内容。
+pub fn write_atomically(file: &Path, text: &str) -> io::Result<()> {
+    if let Some(folder) = file.parent() {
+        fs::create_dir_all(folder)?;
+    }
+    let temp = file.with_extension(format!("{}.tmp", std::process::id()));
+    let result = fs::write(&temp, text).and_then(|()| fs::rename(&temp, file));
+    if result.is_err() {
+        // 临时文件可能没有创建成功，删除失败时没有别的事可做。
+        let _ = fs::remove_file(&temp);
+    }
+    result
+}
+
+/// 保存状态、缓存与日志的目录，由所有项目共用。
+pub fn data_folder() -> PathBuf {
+    if let Some(folder) = env("WINC_ANDROID_HOME") {
+        return PathBuf::from(folder);
+    }
+    let base = if cfg!(windows) {
+        env("APPDATA").map_or_else(home, PathBuf::from)
+    } else if cfg!(target_os = "macos") {
+        home().join("Library/Application Support")
+    } else {
+        config_home()
+    };
+    base.join("winc-android")
 }

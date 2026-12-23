@@ -12,6 +12,7 @@
   "setting.recordingName.title": "Recording file name",
   "setting.recordingName.description": "Same format as the screenshot file name.",
   "command.logcat": "Android: Open Logcat",
+  "command.sync": "Android: Sync Project with Gradle Files",
   "command.screenshot": "Android: Take Screenshot",
   "command.recording": "Android: Record Screen",
   "button.logcat": "Logcat",

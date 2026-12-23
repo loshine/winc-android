@@ -11,6 +11,8 @@ mod device;
 mod device_list;
 mod device_tracker;
 mod emulator;
+mod gradle;
+mod java;
 mod json;
 mod log;
 mod logcat;
@@ -49,6 +51,8 @@ fn run(command: &str, args: impl Iterator<Item = String>) -> Result<String, Stri
     match command {
         "logcat" => logcat::run(context),
         "devices" => device_list::print(&context),
+        "sync" => gradle::sync(&context),
+        "variants" => gradle::variants(&context),
         "screenshot" => capture::screenshot(&context),
         "recording" => capture::recording(),
         capture::RECORDER => capture::recorder(&context),

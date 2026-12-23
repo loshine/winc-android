@@ -233,7 +233,7 @@ mod tests {
     use crate::logcat::message::{LogLevel, Message};
 
     fn parser() -> FilterParser {
-        FilterParser::new(Arc::new(Project::new(std::path::PathBuf::new(), "com.example.mine")), || NOW)
+        FilterParser::new(Arc::new(Project::new(std::path::PathBuf::new(), None, "com.example.mine")), || NOW)
     }
 
     #[track_caller]
