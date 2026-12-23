@@ -10,33 +10,41 @@ use crate::emulator;
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 
-/// 每行一台设备：序列号、制表符与名称。选项 `--stopped` 为 `true` 时，随后列出未启动的模拟器，见 [`Device::id`]。
+/// 每行一台设备：序列号、制表符与名称。
+///
+/// 选项 `--stopped` 为 `true` 时用来选择以后使用的设备：序列号改为 [`Device::id`]，模拟器关闭后仍指同一台，并随后列出未启动的模拟器。
 pub fn print(context: &Context) -> Result<String, String> {
     let adb = context.adb()?;
     let serials = serials(adb)?;
+    let with_stopped = context.option("--stopped") == "true";
     let mut out = String::new();
     let mut running = Vec::new();
     // 同时查询，个别设备没有响应时不影响其他设备。
     std::thread::scope(|scope| {
         let queries: Vec<_> = serials.iter().map(|serial| scope.spawn(move || Device::query(adb, serial, TIMEOUT))).collect();
         for (serial, query) in serials.iter().zip(queries) {
-            let label = match query.join() {
-                Ok(Ok(device)) => {
-                    let label = format!("{} · Android {} (API {})", device.name, device.release, device.api);
-                    running.extend(device.avd);
-                    label
-                }
-                _ => serial.clone(),
+            let Ok(Ok(device)) = query.join() else {
+                let _ = writeln!(out, "{serial}\t{serial}");
+                continue;
             };
-            let _ = writeln!(out, "{serial}\t{label}");
+            let id = if with_stopped { lasting_id(&device, &running) } else { serial.clone() };
+            let _ = writeln!(out, "{id}\t{} · Android {} (API {})", device.name, device.release, device.api);
+            running.extend(device.avd);
         }
     });
-    if context.option("--stopped") == "true" && context.emulator.is_some() {
+    if with_stopped && context.emulator.is_some() {
         for device in emulator::avds().into_iter().filter(|avd| !running.contains(&avd.name)).map(Device::of_avd) {
             let _ = writeln!(out, "{}\t{} · API {}", device.id().unwrap_or_default(), device.name, device.api);
         }
     }
     Ok(out)
+}
+
+/// 见 [`Device::id`]。同一个虚拟设备只读地运行了多份时，其余的只能用序列号区分。`listed` 是已经列出的虚拟设备。
+fn lasting_id(device: &Device, listed: &[String]) -> String {
+    let repeated = device.avd.as_ref().is_some_and(|avd| listed.contains(avd));
+    let id = if repeated { device.serial().map(str::to_owned) } else { device.id() };
+    id.unwrap_or_default()
 }
 
 /// 选项 `--serial` 指定的设备的序列号，没有指定时为唯一的一台。
@@ -75,6 +83,14 @@ fn choose(wanted: &str, mut serials: Vec<String>) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn remembers_emulators_by_name() {
+        let emulator = |serial| Device::of_properties(serial, "[ro.boot.qemu.avd_name]: [P]\n");
+        assert_eq!(lasting_id(&emulator("emulator-5554"), &[]), "AVD:P");
+        assert_eq!(lasting_id(&emulator("emulator-5556"), &[String::from("P")]), "emulator-5556");
+        assert_eq!(lasting_id(&Device::of_properties("abc", ""), &[]), "abc");
+    }
 
     #[test]
     fn chooses_devices() {

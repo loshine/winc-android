@@ -1,6 +1,7 @@
 //! 控制最近一次运行的应用：停止、重新启动、卸载与清除数据。
 //!
 //! 只针对从 Winc 运行过的应用与它所在的设备，不推测，以免误删其他应用的数据。
+//! 同样只针对安装时的当前用户，工作资料等其他用户中的同一个应用不受影响。
 
 use std::time::Duration;
 
@@ -9,6 +10,7 @@ use crate::context::Context;
 use crate::gradle;
 use crate::logcat::Launched;
 
+use super::installer::NOUGAT;
 use super::launch::Launch;
 use super::saved::Saved;
 use super::target::{self, ReadyDevice};
@@ -38,7 +40,12 @@ pub fn restart(context: &Context) -> Result<String, String> {
 pub fn uninstall(context: &Context) -> Result<String, String> {
     each(context, |app| {
         let failed = |e| format!("{app} was not uninstalled - {e}");
-        let output = app.adb.run(TIMEOUT, &["-s", &app.device.serial, "uninstall", &app.id]).map_err(|e| failed(e.to_string()))?;
+        let mut args = vec!["-s", &app.device.serial, "uninstall"];
+        if app.device.sdk >= NOUGAT {
+            args.extend(["--user", "current"]);
+        }
+        args.push(&app.id);
+        let output = app.adb.run(TIMEOUT, &args).map_err(|e| failed(e.to_string()))?;
         // 旧版本的 adb 失败时退出码也为 0。
         if output.contains("Success") { Ok(format!("Uninstalled {app}")) } else { Err(failed(output.trim().to_owned())) }
     })
@@ -47,7 +54,7 @@ pub fn uninstall(context: &Context) -> Result<String, String> {
 /// 子命令 `clear-data`，权限也恢复为未授予。由 Winc 事先请用户确认。
 pub fn clear_data(context: &Context) -> Result<String, String> {
     each(context, |app| {
-        let output = app.shell(&format!("pm clear {}", app.id))?;
+        let output = app.shell(&format!("pm clear{} {}", app.user(), app.id))?;
         if output.contains("Success") {
             Ok(format!("Cleared the data of {app}"))
         } else {
@@ -96,7 +103,7 @@ impl<'a> App<'a> {
     fn find(adb: &'a Adb, app: Launched) -> Result<Self, String> {
         let app = Self { adb, device: target::connected(adb, &app.device)?, id: app.application_id };
         // 没有安装时，较新的系统以失败的退出码结束，较旧的没有输出。
-        let path = adb.run(TIMEOUT, &["-s", &app.device.serial, "shell", &format!("pm path {}", app.id)]);
+        let path = adb.run(TIMEOUT, &["-s", &app.device.serial, "shell", &format!("pm path{} {}", app.user(), app.id)]);
         match path {
             Err(crate::adb::Error::Failed(text)) if !text.starts_with("adb exited") => Err(format!("{app} is not available - {text}")),
             Ok(text) if text.contains("package:") => Ok(app),
@@ -106,7 +113,12 @@ impl<'a> App<'a> {
     }
 
     fn force_stop(&self) -> Result<(), String> {
-        self.shell(&format!("am force-stop {}", self.id)).map(drop)
+        self.shell(&format!("am force-stop{} {}", self.user(), self.id)).map(drop)
+    }
+
+    /// 设备上命令的参数，指定当前用户。较旧的 `pm` 只接受数字，不接受 `current`；更旧的系统不区分。
+    fn user(&self) -> &'static str {
+        if self.device.sdk >= NOUGAT { " --user $(am get-current-user)" } else { "" }
     }
 
     fn shell(&self, command: &str) -> Result<String, String> {

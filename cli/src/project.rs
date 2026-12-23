@@ -67,6 +67,11 @@ impl Project {
         self.detected.read().unwrap_or_else(|e| e.into_inner()).ids.clone()
     }
 
+    /// 不再随项目变化的包名，自动识别时为 `None`。
+    pub fn fixed_ids(&self) -> Option<Arc<BTreeSet<String>>> {
+        self.configured.then(|| self.application_ids())
+    }
+
     pub fn is_android(&self) -> bool {
         self.detected.read().unwrap_or_else(|e| e.into_inner()).android
     }

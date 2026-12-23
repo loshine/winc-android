@@ -43,7 +43,7 @@ pub fn run(context: &Context) -> Result<String, String> {
     if context.option("--logcat") != "true" {
         return Ok(String::new());
     }
-    if started.iter().any(|app| logcat::is_opened(context, &app.device)) {
+    if started.iter().any(|app| logcat::is_opened(context, app)) {
         say("Its log is shown in the Logcat that is already open.");
         return Ok(String::new());
     }

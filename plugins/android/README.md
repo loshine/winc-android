@@ -36,9 +36,9 @@ Once the app has started, Logcat opens in the same tab with `package:mine`, incl
 
 If the build fails, the errors are listed at the end of the output. Use the command **Terminal: Next Error** to go through them. With the focus in the terminal, press Return to open the source. They do not appear in Winc's problems panel, because Winc does not collect problems from commands that run in the terminal. This covers Kotlin, Java, C/C++, resources, manifests and build scripts.
 
-App data is kept. If the installed app has a different signature or a newer version, you are asked before it is uninstalled. Dynamic feature modules are not installed yet.
+App data is kept. If the installed app has a different signature or a newer version, you are asked before it is uninstalled for all users of the device. Dynamic feature modules are not installed yet.
 
-**Android: Stop App** stops the app you last ran from Winc, on every device it ran on that time. **Android: Restart App**, **Android: Clear App Data** and **Android: Uninstall App** work the same way. All of them are in the project menu and the command palette. Restarting does not build or install again. You are asked before data is cleared or the app is uninstalled.
+**Android: Stop App** stops the app you last ran from Winc, on every device it ran on that time. **Android: Restart App**, **Android: Clear App Data** and **Android: Uninstall App** work the same way. They leave the same app alone if another user, such as a work profile, has it too. All of them are in the project menu and the command palette. Restarting does not build or install again. You are asked before data is cleared or the app is uninstalled.
 
 **Android: Build App** builds the selected variant without installing it, and shows where the APK is. **Android: Clean Project** deletes the build output of all modules, and **Android: Rebuild App** does both. They are in the same menus and need no device.
 
@@ -135,7 +135,7 @@ The plugin asks to run `sh` (macOS, Linux) and `powershell` (Windows). They run 
 
 * `adb` to list devices and read logs and processes. It clears logs, takes screenshots, records the screen, or installs, starts, stops, kills, crashes, clears or uninstalls an app, only when you choose that action. Recording changes the device's "Show taps" setting to match your choice and restores it afterwards. The recording is stored on the device until it has been copied to your computer.
 * `emulator` from the Android SDK, only when you choose an emulator to start. Its output is saved in the plugin's data folder, to show why it failed to start.
-* The project's `gradlew`, or `gradle` if there is none, only when you run an app or sync the project. Like in Android Studio, this runs the build scripts of the project. On macOS and Linux it gets the environment of your login shell, started once in the project folder, so it uses the same Java as in a terminal, also with tools such as mise. If there is no Java, the one in Android Studio is used.
+* The project's `gradlew`, or `gradle` if there is none, when you run or build an app, clean or sync the project. If the variants have not been read yet, opening the list when adding a run configuration or selecting a variant also runs it once. Like in Android Studio, this runs the build scripts of the project. On macOS and Linux it gets the environment of your login shell, started once in the project folder, so it uses the same Java as in a terminal, also with tools such as mise. If there is no Java, the one in Android Studio is used.
 * `winc` to open source files and exported logs.
 * The system's open command to open links from the log in your browser, and to open screenshots and recordings or show them in their folder.
 * The system's clipboard command to copy screenshots: `osascript` on macOS, `powershell` on Windows, and `wl-copy` or `xclip` on Linux, which you need to install.

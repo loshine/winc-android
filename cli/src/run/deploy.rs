@@ -90,7 +90,12 @@ impl Deployment<'_> {
         {
             let mut installed = installed.lock().unwrap_or_else(PoisonError::into_inner);
             installed.push(app.clone());
-            Saved::update(self.gradle, |saved| saved.last.clone_from(&installed));
+            // 应用已经安装，仍然启动它。
+            if let Err(e) = Saved::update(self.gradle, |saved| saved.last.clone_from(&installed)) {
+                say(&format!(
+                    "Failed to remember the installed app - {e}. Stop, Restart, Clear App Data and Uninstall still use the previous one."
+                ));
+            }
         }
         let started = self
             .launch

@@ -9,7 +9,8 @@ def configure = { project ->
     if (project.path == ':') project.tasks.register(name)
     project.plugins.withId('com.android.application') {
         def path = project.path
-        def file = path == ':' ? 'root' : path.substring(1).replace(':', '.')
+        // 文件名中不能有冒号，也不能让不同的模块同名。
+        def file = path.replace('%', '%25').replace(':', '%3A')
         def android = project.extensions.getByName('android')
         def components = project.extensions.findByName('androidComponents')
         if (components == null) throw new GradleException('The Winc Android plugin needs Android Gradle plugin 7.0 or later.')

@@ -24,10 +24,10 @@ pub fn install(adb: &Adb, device: &ReadyDevice, apk: &Apk, flags: &str) -> Resul
     if failure.needs_uninstall() { Ok(Some(failure.explain())) } else { Err(format!("The app was not installed. {}", failure.explain())) }
 }
 
-/// 询问用户，同意后卸载已安装的应用，连同它的数据，再重新安装。`reason` 由 [`install`] 返回。
+/// 询问用户，同意后卸载已安装的应用，连同它的数据，再重新安装。只要还有用户安装着原来的应用，就不能安装，因此为所有用户卸载。`reason` 由 [`install`] 返回。
 pub fn replace(adb: &Adb, device: &ReadyDevice, apk: &Apk, flags: &str, reason: &str) -> Result<(), String> {
     let id = &apk.application_id;
-    if !confirm(&format!("{reason}\nUninstall {id} from {} and delete its data?", device.name)) {
+    if !confirm(&format!("{reason}\nUninstall {id} from {} for all users and delete its data?", device.name)) {
         return Err(String::from("The app was not installed."));
     }
     adb.run(TIMEOUT, &["-s", &device.serial, "uninstall", id]).map_err(|e| format!("{id} was not uninstalled - {e}"))?;

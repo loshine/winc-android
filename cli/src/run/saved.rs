@@ -48,14 +48,11 @@ impl Saved {
         Value::object([("device", (&self.device).into()), ("variant", (&self.variant).into()), ("last", last)])
     }
 
-    /// 修改并保存，保留同时运行的其他命令已有的修改。写入失败只影响下次运行。
-    pub fn update(gradle: &Gradle, edit: impl FnOnce(&mut Self)) -> Self {
+    /// 修改并保存，保留同时运行的其他命令已有的修改。
+    pub fn update(gradle: &Gradle, edit: impl FnOnce(&mut Self)) -> std::io::Result<()> {
         let mut saved = Self::load(gradle);
         edit(&mut saved);
-        if let Err(e) = write_atomically(&Self::file(gradle), &saved.to_json().to_string()) {
-            crate::log::warn("Failed to save the selected device and variant", e);
-        }
-        saved
+        write_atomically(&Self::file(gradle), &saved.to_json().to_string())
     }
 }
 

@@ -20,7 +20,7 @@ use crate::json::{self, Value};
 use crate::process::spawn_detached;
 use crate::sdk;
 use crate::shell::Environment;
-use crate::util::{data_folder, file_name, hash, spawn, walk, write_atomically};
+use crate::util::{data_folder, digest, file_name, spawn, walk, write_atomically};
 
 const SCRIPT: &str = include_str!("gradle/model.init.gradle");
 const TASK: &str = "wincAndroidModel";
@@ -72,7 +72,7 @@ impl Gradle {
         let inner = project.join("android");
         let root =
             if is_root(project) || !is_root(&inner) { project.ancestors().find(|folder| is_root(folder))?.to_owned() } else { inner };
-        let key = format!("{:x}", hash(&root.to_string_lossy()));
+        let key = digest(&root.to_string_lossy());
         Some(Self { root, sdk: sdk.map(str::to_owned), folder: data_folder().join("gradle"), key })
     }
 
@@ -154,8 +154,7 @@ impl Gradle {
             // 选择时用的是上次的结果，变体可能已经不存在。
             if self.cached().is_some() { e } else { format!("{e} {OUTDATED}") }
         })?;
-        let module = if module.is_empty() { String::from("root") } else { module[1..].replace(':', ".") };
-        let text = fs::read_to_string(output.join(format!("{module}-{name}.apk.txt"))).map_err(failed)?;
+        let text = fs::read_to_string(output.join(format!("{}-{name}.apk.txt", module_file(module)))).map_err(failed)?;
         let (namespace, folder) = text.split_once('\n').unwrap_or_default();
         Ok(Built { folder: PathBuf::from(folder), namespace: namespace.to_owned() })
     }
@@ -342,6 +341,12 @@ pub fn find(context: &Context) -> Result<Gradle, String> {
     Gradle::find(&context.root, context.sdk()).ok_or_else(|| format!("No Gradle project was found in {}", context.root.display()))
 }
 
+/// 初始化脚本为模块写入的文件的名称，与其中的写法一致。根项目的路径为空。
+fn module_file(module: &str) -> String {
+    let path = if module.is_empty() { ":" } else { module };
+    path.replace('%', "%25").replace(':', "%3A")
+}
+
 /// 初始化脚本为每个应用模块写一个文件。
 fn read_modules(folder: &Path) -> std::io::Result<Value> {
     let mut modules = Vec::new();
@@ -402,6 +407,14 @@ mod tests {
             .collect();
         let variants = variants.join(",");
         format!(r#"{{"module":"{path}","defaultBuildTypes":[{types}],"defaultFlavors":[{flavors}],"variants":[{variants}]}}"#)
+    }
+
+    #[test]
+    fn keeps_modules_apart() {
+        assert_eq!(module_file(":a:b"), "%3Aa%3Ab");
+        assert_ne!(module_file(":a:b"), module_file(":a.b"));
+        assert_ne!(module_file(""), module_file(":root"));
+        assert_ne!(module_file(":a%3Ab"), module_file(":a:b"));
     }
 
     #[test]

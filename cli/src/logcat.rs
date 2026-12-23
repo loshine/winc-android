@@ -44,9 +44,9 @@ pub fn run(context: &Context) -> Result<String, String> {
     open(context, None).map(|()| String::new())
 }
 
-/// 是否已有 Logcat 正在查看这台设备上的项目，它会继续显示重新启动的应用。
-pub fn is_opened(context: &Context, device: &str) -> bool {
-    opened::is_opened(&data_folder(), &context.root, device)
+/// 是否已有 Logcat 正在查看这个应用与它所在的设备，它会继续显示重新启动的应用。
+pub fn is_opened(context: &Context, app: &Launched) -> bool {
+    opened::is_opened(&data_folder(), &context.root, &app.device, &app.application_id)
 }
 
 /// 打开 Logcat，直到用户退出。运行应用之后打开时，选中它所在的设备并只看项目的应用。

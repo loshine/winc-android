@@ -536,7 +536,7 @@ impl App {
             return;
         }
         if let Some(id) = device.id() {
-            let mark = opened::mark(&self.state_folder, &self.project.root, &id);
+            let mark = opened::mark(&self.state_folder, &self.project.root, &id, self.project.fixed_ids().as_deref());
             self.opened = mark.inspect_err(|e| crate::log::warn("Failed to mark the opened device", e)).ok();
         }
         self.state.device = device.id();
