@@ -9,8 +9,8 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
 use crate::adb::{Adb, Stopper};
-use crate::logcat::message::{Names, Proc};
-use crate::util::spawn;
+use crate::logcat::message::{Message, Names, Proc};
+use crate::util::{regex, spawn};
 
 const INTERVAL: Duration = Duration::from_secs(2);
 const MIN_INTERVAL: Duration = Duration::from_millis(300);
@@ -39,6 +39,8 @@ struct Table {
     alive: BTreeSet<i32>,
     /// 遇到未知进程，需要立即查询。
     wanted: bool,
+    /// 日志中说明了已有消息的进程的名称，还没有通知。
+    renamed: bool,
     /// 首次查询已经完成，或查询已停止。
     ready: bool,
     stopped: bool,
@@ -104,6 +106,16 @@ impl ProcessMonitor {
         drop(self.shared.wait(self.shared.lock(), Duration::from_secs(3), |table| table.ready || table.stopped));
     }
 
+    /// 从系统记录的进程启动日志中得知名称。启动后很快结束的进程，`ps` 往往查不到。
+    pub fn observe(&self, message: &Message) {
+        if message.tag != "ActivityManager" {
+            return;
+        }
+        if let Some((pid, name)) = started(&message.text) {
+            self.shared.update(|table| table.name(pid, name));
+        }
+    }
+
     /// 返回进程，首次遇到时先以 `pid-N` 命名并立即查询。
     pub fn get(&self, pid: i32) -> Arc<Proc> {
         let mut table = self.shared.lock();
@@ -115,6 +127,35 @@ impl ProcessMonitor {
         }
         proc
     }
+}
+
+impl Table {
+    /// 仍在运行的进程以 `ps` 查到的名称为准，它的进程号之前可能属于其他进程。
+    fn name(&mut self, pid: i32, name: &str) {
+        let known = self.processes.get(&pid);
+        let old = known.map(|proc| proc.names());
+        match (known, old) {
+            (Some(_), Some(old)) if old.resolved && (self.alive.contains(&pid) || *old.process_name == *name) => {}
+            (Some(proc), Some(old)) if !old.resolved => {
+                proc.rename(Names::of_process(name, true));
+                self.renamed = true;
+                self.wanted = true;
+            }
+            _ => {
+                self.processes.insert(pid, Proc::new(pid, Names::of_process(name, true)));
+            }
+        }
+    }
+}
+
+/// 形如 `Start proc 1234:com.a:remote/u0a12 for …`，Android 5 为 `Start proc com.a for …: pid=1234 …`。
+fn started(text: &str) -> Option<(i32, &str)> {
+    if let Some(found) = regex!(r"^Start proc (\d+):([^/\s]+)/").captures(text) {
+        let (_, [pid, name]) = found.extract();
+        return Some((pid.parse().ok()?, name));
+    }
+    let (_, [name, pid]) = regex!(r"^Start proc (\S+) for .*: pid=(\d+) ").captures(text)?.extract();
+    Some((pid.parse().ok()?, name))
 }
 
 fn poll(adb: &Adb, serial: &str, sdk: i32, shared: &Shared, on_change: &mut impl FnMut(Change)) -> io::Result<()> {
@@ -160,7 +201,7 @@ fn parse(line: &str) -> Option<(i32, &str)> {
 
 /// 依次返回结束的、开始的进程，以及是否有改名。
 fn update(table: &mut Table, names: &BTreeMap<i32, String>) -> Vec<Change> {
-    let mut renamed = false;
+    let mut renamed = std::mem::take(&mut table.renamed);
     let mut started = Vec::new();
     let mut ended = Vec::new();
     for (&pid, name) in names {
@@ -205,4 +246,32 @@ fn update(table: &mut Table, names: &BTreeMap<i32, String>) -> Vec<Change> {
         ended.push(Change::Renamed);
     }
     ended
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_started_processes() {
+        assert_eq!(started("Start proc 12:com.a:remote/u0a12 for service {com.a/.S}"), Some((12, "com.a:remote")));
+        assert_eq!(started("Start proc com.a for activity com.a/.Main: pid=34 uid=10053 gids={}"), Some((34, "com.a")));
+        assert_eq!(started("Start proc is slow"), None);
+    }
+
+    #[test]
+    fn names_ended_processes() {
+        let mut table = Table::default();
+        let unknown = Proc::unknown(1);
+        table.processes.insert(1, unknown.clone());
+        table.name(1, "com.a");
+        assert!(table.renamed && *unknown.names().application_id == *"com.a");
+        // 进程号随后被其他进程使用，之前的消息不受影响。
+        table.name(1, "com.b");
+        assert_eq!((&*unknown.names().application_id, &*table.processes[&1].names().application_id), ("com.a", "com.b"));
+        // 仍在运行的以 `ps` 为准。
+        table.alive.insert(1);
+        table.name(1, "com.c");
+        assert_eq!(&*table.processes[&1].names().application_id, "com.b");
+    }
 }

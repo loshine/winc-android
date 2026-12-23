@@ -116,7 +116,7 @@ impl App {
 
     /// 统计各过滤条件的匹配数，逐条统计可能较慢，在后台进行。
     fn count_matches(&self, filters: Vec<(u64, String)>) {
-        let messages: Vec<_> = self.backlog.iter().cloned().collect();
+        let messages = self.messages();
         let parser = self.parser.clone();
         let match_case = self.state.match_case;
         let (tags, apps) = (self.state.ignored_tags.clone(), self.state.ignored_apps.clone());

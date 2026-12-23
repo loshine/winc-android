@@ -4,6 +4,8 @@
   "setting.applicationId.title": "Application ID",
   "setting.applicationId.description": "Package names matched by package:mine, separated by commas. When empty they are detected from build outputs and build.gradle(.kts).",
   "setting.applicationId.placeholder": "com.example.app",
+  "setting.logcatAfterRun.title": "Open Logcat after running",
+  "setting.logcatAfterRun.description": "Shows the logs of the app in the same terminal tab once it has started. Not opened if Logcat already shows this device.",
   "setting.sdkPath.title": "Android SDK Path",
   "setting.sdkPath.description": "Custom Android SDK root directory. Leave blank to auto-detect from ANDROID_HOME, ANDROID_SDK_ROOT, local.properties, or default OS locations.",
   "setting.sdkPath.placeholder": "~/Library/Android/sdk",

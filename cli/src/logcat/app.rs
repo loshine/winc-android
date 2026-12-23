@@ -6,6 +6,7 @@ mod input;
 mod menus;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::fs::File;
 use std::io;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
@@ -18,6 +19,7 @@ use crate::adb::{self, Adb};
 use crate::device::{Device, Source};
 use crate::device_tracker::{Change, DeviceTracker};
 use crate::emulator::{self, Emulator};
+use crate::logcat::MINE;
 use crate::logcat::completion::Recent;
 use crate::logcat::dialogs;
 use crate::logcat::filter::Filter;
@@ -26,6 +28,7 @@ use crate::logcat::format::Format;
 use crate::logcat::log_view::LogView;
 use crate::logcat::logcat_files;
 use crate::logcat::message::Message;
+use crate::logcat::opened;
 use crate::logcat::popups::{Item, Menu, Popup, Response, Task};
 use crate::logcat::session::Session;
 use crate::logcat::state::State;
@@ -42,7 +45,6 @@ const FRAME: Duration = Duration::from_millis(30);
 const FILTER_DELAY: Duration = Duration::from_millis(100);
 const REFRESH: Duration = Duration::from_secs(15);
 const FALLBACK: Duration = Duration::from_millis(1500);
-const MINE: &str = "package:mine";
 
 type PostedTask = Box<dyn FnOnce(&mut App) + Send>;
 
@@ -100,6 +102,37 @@ struct Open {
     popup: Box<Popup>,
 }
 
+/// 从旧到新排列的消息。
+#[derive(Default)]
+struct Backlog {
+    messages: VecDeque<Arc<Message>>,
+    size: usize,
+}
+
+impl Backlog {
+    fn is_empty(&self) -> bool {
+        self.messages.is_empty()
+    }
+
+    fn extend(&mut self, messages: &[Arc<Message>]) {
+        self.size += messages.iter().map(|message| length(&message.text)).sum::<usize>();
+        self.messages.extend(messages.iter().cloned());
+    }
+
+    /// 移出超过 `limit` 的旧消息并返回，至少留下一条。
+    fn trim(&mut self, limit: usize) -> Vec<Arc<Message>> {
+        let mut removed = Vec::new();
+        while self.size > limit
+            && self.messages.len() > 1
+            && let Some(message) = self.messages.pop_front()
+        {
+            self.size -= length(&message.text);
+            removed.push(message);
+        }
+        removed
+    }
+}
+
 #[derive(Default)]
 struct Find {
     open: bool,
@@ -132,8 +165,10 @@ pub struct App {
     filter_field: TextField,
     filter: Option<Filter>,
     filter_timer: Option<u64>,
-    backlog: VecDeque<Arc<Message>>,
-    backlog_size: usize,
+    /// 最近的消息，不论是否符合过滤条件。
+    backlog: Backlog,
+    /// 从 `backlog` 移出时符合过滤条件的消息。其他应用的日志很多时，用户正在看的不会因此消失。
+    retained: Backlog,
     view: LogView,
     tags: Recent,
     packages: Recent,
@@ -148,6 +183,8 @@ pub struct App {
     session: Option<Session>,
     /// 正在读取的设备。暂停后仍保留，设备断开或选择文件后为 `None`。
     connected: Option<Device>,
+    /// 让运行应用的命令知道已经打开，见 [`opened`]。
+    opened: Option<File>,
     paused: bool,
     rename_pending: bool,
 
@@ -191,7 +228,7 @@ impl App {
         terminal: Terminal,
         poster: Poster,
     ) -> Self {
-        let mut initial = match &state.filter {
+        let mut initial = match state.temporary_filter.as_ref().or(state.filter.as_ref()) {
             Some(filter) => filter.clone(),
             None if state.last_filter_is_default => state.last_filter.clone(),
             None => format!("{MINE} "),
@@ -224,8 +261,8 @@ impl App {
             filter_field,
             filter,
             filter_timer: None,
-            backlog: VecDeque::new(),
-            backlog_size: 0,
+            backlog: Backlog::default(),
+            retained: Backlog::default(),
             tags: Recent::default(),
             packages: Recent::default(),
             processes: Recent::default(),
@@ -235,6 +272,7 @@ impl App {
             syncing: false,
             session: None,
             connected: None,
+            opened: None,
             paused: false,
             rename_pending: false,
             focus: Focus::Log,
@@ -325,7 +363,10 @@ impl App {
         self.terminal.leave();
         self.session = None;
         adb::stop_all();
-        self.state.filter = Some(self.filter_field.text().to_owned());
+        let filter = self.filter_field.text();
+        if self.state.temporary_filter.as_deref() != Some(filter) {
+            self.state.filter = Some(filter.to_owned());
+        }
         self.state.save_project();
     }
 
@@ -490,9 +531,14 @@ impl App {
         if !same {
             self.clear_messages();
         }
+        self.opened = None;
         if device.is_file() {
             self.load_file(device, true);
             return;
+        }
+        if let Some(id) = device.id() {
+            let mark = opened::mark(&self.state_folder, &self.project.root, &id);
+            self.opened = mark.inspect_err(|e| crate::log::warn("Failed to mark the opened device", e)).ok();
         }
         self.state.device = device.id();
         self.state.save_project();
@@ -605,33 +651,37 @@ impl App {
     // ---- 消息 ----
 
     fn clear_messages(&mut self) {
-        self.backlog.clear();
-        self.backlog_size = 0;
+        self.backlog = Backlog::default();
+        self.retained = Backlog::default();
         self.view.clear();
     }
 
     /// 收到新的消息。
     pub fn on_messages(&mut self, messages: Vec<Arc<Message>>) {
         for message in &messages {
-            self.backlog_size += length(&message.text);
             let names = message.proc.names();
             self.tags.remember(&message.tag);
             self.packages.remember(&names.application_id);
             self.processes.remember(&names.process_name);
         }
-        self.backlog.extend(messages.iter().cloned());
+        self.backlog.extend(&messages);
         self.trim_backlog();
         let shown = visible(&mut self.filter, &self.state, &messages);
         self.append(&shown);
     }
 
     fn trim_backlog(&mut self) {
-        while self.backlog_size > self.state.buffer_size
-            && self.backlog.len() > 1
-            && let Some(message) = self.backlog.pop_front()
-        {
-            self.backlog_size -= length(&message.text);
+        let removed = self.backlog.trim(self.state.buffer_size);
+        if self.filter.is_some() {
+            let removed = visible(&mut self.filter, &self.state, &removed);
+            self.retained.extend(&removed);
         }
+        self.retained.trim(self.state.buffer_size);
+    }
+
+    /// 所有保留的消息，从旧到新。
+    fn messages(&self) -> Vec<Arc<Message>> {
+        self.retained.messages.iter().chain(&self.backlog.messages).cloned().collect()
     }
 
     fn append(&mut self, messages: &[Arc<Message>]) {
@@ -641,7 +691,8 @@ impl App {
     }
 
     fn show_backlog(&mut self) {
-        let shown = visible(&mut self.filter, &self.state, &self.backlog);
+        let messages = self.messages();
+        let shown = visible(&mut self.filter, &self.state, &messages);
         self.append(&shown);
     }
 
@@ -765,5 +816,19 @@ impl<'a> Ignored<'a> {
         self.tags.contains(&message.tag)
             || (!self.apps.is_empty() && self.apps.contains(&*message.proc.names().application_id))
             || message.tag.starts_with("studio.")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trims_backlog() {
+        let mut backlog = Backlog::default();
+        backlog.extend(&["aaaa", "bbb", "cc"].map(|text| Message::system(text.to_owned())));
+        let texts = |messages: Vec<Arc<Message>>| messages.iter().map(|message| message.text.clone()).collect::<Vec<_>>();
+        assert_eq!(texts(backlog.trim(5)), ["aaaa"]);
+        assert_eq!((texts(backlog.trim(0)), backlog.size), (vec![String::from("bbb")], 2));
     }
 }

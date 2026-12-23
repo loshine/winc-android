@@ -43,7 +43,7 @@ impl LogcatReader {
         serial: String,
         sdk: i32,
         processes: ProcessMonitor,
-        on_messages: impl FnMut(Vec<Arc<Message>>) + Send + 'static,
+        mut on_messages: impl FnMut(Vec<Arc<Message>>) + Send + 'static,
     ) -> Self {
         let shared: Arc<Shared> = Arc::default();
         // 读取线程结束时通道随之关闭，组装线程据此得知 logcat 已退出。
@@ -61,6 +61,11 @@ impl LogcatReader {
             }
         });
         let assembler = shared.clone();
+        let monitor = processes.clone();
+        let on_messages = move |messages: Vec<Arc<Message>>| {
+            messages.iter().for_each(|message| monitor.observe(message));
+            on_messages(messages);
+        };
         spawn("assembler", move || assemble(Assembler::new(epoch, move |pid| processes.get(pid)), &receiver, &assembler, on_messages));
         Self { shared }
     }

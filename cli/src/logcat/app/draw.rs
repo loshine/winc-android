@@ -2,9 +2,10 @@
 
 use std::rc::Rc;
 
-use super::{App, Command, Focus, Hot, MINE, Notification};
+use super::{App, Command, Focus, Hot, Notification};
 use crate::adb;
 use crate::device::Device;
+use crate::logcat::MINE;
 use crate::logcat::filter_lexer;
 use crate::logcat::filter_parser;
 use crate::logcat::popups::{Item, Menu};

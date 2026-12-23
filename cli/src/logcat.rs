@@ -16,6 +16,7 @@ mod log_view;
 mod logcat_files;
 mod logcat_reader;
 mod message;
+mod opened;
 mod pattern;
 mod popups;
 mod process_monitor;
@@ -30,11 +31,39 @@ use crate::project::Project;
 use crate::util::data_folder;
 use state::State;
 
-/// 打开 Logcat，直到用户退出。选项 `--application-id` 是用户填写的包名。
-pub fn run(context: Context) -> Result<String, String> {
-    let project = Project::new(context.root.clone(), context.sdk(), context.option("--application-id"));
-    project.refresh();
-    let folder = data_folder();
-    let state = State::new(&folder, &context.root);
-    app::run(context.adb, context.emulator, project, state, folder).map(|()| String::new()).map_err(|e| e.to_string())
+/// 刚刚运行的应用。
+pub struct Launched {
+    pub application_id: String,
+    /// 见 [`crate::device::Device::id`]。
+    pub device: String,
 }
+
+/// 打开 Logcat，直到用户退出。选项 `--application-id` 是用户填写的包名。
+pub fn run(context: &Context) -> Result<String, String> {
+    open(context, None).map(|()| String::new())
+}
+
+/// 是否已有 Logcat 正在查看这台设备上的项目，它会继续显示重新启动的应用。
+pub fn is_opened(context: &Context, device: &str) -> bool {
+    opened::is_opened(&data_folder(), &context.root, device)
+}
+
+/// 打开 Logcat，直到用户退出。运行应用之后打开时，选中它所在的设备并只看项目的应用。
+pub fn open(context: &Context, launched: Option<Launched>) -> Result<(), String> {
+    let folder = data_folder();
+    let mut state = State::new(&folder, &context.root);
+    let mut project = Project::new(context.root.clone(), context.sdk(), context.option("--application-id"));
+    if let Some(launched) = launched {
+        project.include(launched.application_id);
+        state.device = Some(launched.device);
+        // 用户在此基础上增加的条件仍然有用。
+        if !state.filter.as_ref().is_some_and(|filter| filter.contains(MINE) && !filter.contains("-package:mine")) {
+            state.temporary_filter = Some(format!("{MINE} "));
+        }
+    }
+    project.refresh();
+    app::run(context.adb.clone(), context.emulator.clone(), project, state, folder).map_err(|e| e.to_string())
+}
+
+/// 过滤当前项目的应用。
+const MINE: &str = "package:mine";

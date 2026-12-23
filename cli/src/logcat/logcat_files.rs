@@ -11,6 +11,7 @@ use regex::Regex;
 
 use crate::device::Device;
 use crate::json::{self, Value};
+use crate::logcat::MINE;
 use crate::logcat::message::{LogLevel, Message, Names, Proc};
 use crate::logcat::time;
 use crate::logcat::zip;
@@ -34,7 +35,6 @@ impl Content {
 
     /// 过滤条件中的 `package:mine` 指保存时的项目，换成那时的包名。
     pub fn filter_for(&self, current: &BTreeSet<String>) -> Option<String> {
-        const MINE: &str = "package:mine";
         let filter = self.filter.as_ref()?;
         if !filter.contains(MINE) || (!self.application_ids.is_empty() && self.application_ids == *current) {
             return Some(filter.clone());

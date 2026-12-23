@@ -50,7 +50,7 @@ fn main() -> ExitCode {
 fn run(command: &str, args: impl Iterator<Item = String>) -> Result<String, String> {
     let context = Context::new(args);
     match command {
-        "logcat" => logcat::run(context),
+        "logcat" => logcat::run(&context),
         "devices" => device_list::print(&context),
         "sync" => gradle::sync(&context),
         "variants" => gradle::variants(&context),

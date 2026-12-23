@@ -42,8 +42,8 @@ pub fn install(adb: &Adb, device: &ReadyDevice, apk: &Apk) -> Result<(), String>
     install().map(drop).map_err(|output| format!("The app was not installed. {}", Failure::of(&output).explain()))
 }
 
-/// 启动应用的主界面。没有主界面时只说明，不算失败。
-pub fn launch(adb: &Adb, device: &ReadyDevice, id: &str) -> Result<(), String> {
+/// 启动应用的主界面，返回是否已启动。没有主界面时只说明，不算失败。
+pub fn launch(adb: &Adb, device: &ReadyDevice, id: &str) -> Result<bool, String> {
     let shell = |command: &str| {
         let output = adb.run(TIMEOUT, &["-s", &device.serial, "shell", command]);
         output.map_err(|e| format!("The app was installed but not started - {e}"))
@@ -53,11 +53,11 @@ pub fn launch(adb: &Adb, device: &ReadyDevice, id: &str) -> Result<(), String> {
         return match shell(&format!("monkey -p {id} -c android.intent.category.LAUNCHER 1")) {
             Ok(_) => {
                 say(&format!("Started {id}"));
-                Ok(())
+                Ok(true)
             }
             Err(e) if e.contains("No activities found") => {
                 say(NO_ACTIVITY);
-                Ok(())
+                Ok(false)
             }
             Err(e) => Err(e),
         };
@@ -72,10 +72,10 @@ pub fn launch(adb: &Adb, device: &ReadyDevice, id: &str) -> Result<(), String> {
             return Err(format!("The app was installed but not started - {line}"));
         }
         say(&format!("Started {activity}"));
-        return Ok(());
+        return Ok(true);
     }
     say(NO_ACTIVITY);
-    Ok(())
+    Ok(false)
 }
 
 const NO_ACTIVITY: &str = "The app was installed. It has no launcher activity to start.";

@@ -10,9 +10,11 @@ The plugin is being built one feature at a time. For now it runs apps, and provi
 
 Click **Run** in the toolbar, or run **Android: Run App**. The app is built with the project's own Gradle, installed and started. Progress is shown in a terminal tab.
 
-Click **Select Device & Variant** next to it to choose where and what to run. An emulator that is not running is started first. Your choice is remembered for each project, and **Run** uses it from then on. With **Auto**, the app runs on the only connected device, or on the only emulator if none is connected, and the default variant of the first app module is used, preferably `:app`.
+Click **Select Device & Variant** next to it to choose where and what to run. An emulator that is not running is started first. Your choice is remembered for each project, and **Run** uses it from then on. Leave **Remember these values for this project** off in this dialog, or the button will run without asking. With **Auto**, the app runs on the only connected device, or on the only emulator if none is connected, and the default variant of the first app module is used, preferably `:app`.
 
 The first time, reading the variants may take a minute. If the list is still empty, open it again a little later.
+
+Once the app has started, Logcat opens in the same tab with `package:mine`, including the logs of an app that crashes at once. If Logcat already shows this device for the project, it is used instead of opening another. Turn off **Open Logcat after running** in the plugin settings if you do not want this.
 
 App data is kept. If the installed app has a different signature or a newer version, you are asked before it is uninstalled. Dynamic feature modules are not installed yet.
 

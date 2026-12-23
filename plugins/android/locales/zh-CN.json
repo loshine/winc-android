@@ -4,6 +4,8 @@
   "setting.applicationId.title": "应用包名（Application ID）",
   "setting.applicationId.description": "package:mine 对应的包名，多个用逗号分隔。留空时从构建产物和 build.gradle(.kts) 自动识别。",
   "setting.applicationId.placeholder": "com.example.app",
+  "setting.logcatAfterRun.title": "运行后打开 Logcat",
+  "setting.logcatAfterRun.description": "应用启动后，在同一个终端标签中显示它的日志。已有 Logcat 正在查看该设备时不再打开。",
   "setting.sdkPath.title": "Android SDK 路径",
   "setting.sdkPath.description": "自定义 Android SDK 根目录。留空时依次从 ANDROID_HOME、ANDROID_SDK_ROOT、local.properties 及系统默认目录自动探测。",
   "setting.sdkPath.placeholder": "~/Library/Android/sdk",

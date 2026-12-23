@@ -24,6 +24,8 @@ pub struct Project {
     gradle: Option<Gradle>,
     /// 用户在设置中填写了包名，不再自动识别。
     configured: bool,
+    /// 不论识别的结果如何都包含的包名。
+    included: Option<String>,
     detected: RwLock<Detected>,
     /// 源文件名到路径的索引。
     sources: RwLock<HashMap<String, Vec<PathBuf>>>,
@@ -47,9 +49,18 @@ impl Project {
             root,
             gradle,
             configured,
+            included: None,
             detected: RwLock::new(Detected { ids: Arc::new(ids), android: configured }),
             sources: RwLock::default(),
         }
+    }
+
+    /// 识别的结果中总是包含 `application_id`。
+    pub fn include(&mut self, application_id: String) {
+        let detected = self.detected.get_mut().unwrap_or_else(|e| e.into_inner());
+        Arc::make_mut(&mut detected.ids).insert(application_id.clone());
+        detected.android = true;
+        self.included = Some(application_id);
     }
 
     pub fn application_ids(&self) -> Arc<BTreeSet<String>> {
@@ -71,8 +82,12 @@ impl Project {
             return false;
         }
         let variants = self.gradle.as_ref().and_then(Gradle::cached).unwrap_or_default();
-        let (ids, android) =
+        let (mut ids, mut android) =
             if variants.is_empty() { self.guess() } else { (variants.into_iter().map(|variant| variant.application_id).collect(), true) };
+        if let Some(id) = &self.included {
+            ids.insert(id.clone());
+            android = true;
+        }
         let mut detected = self.detected.write().unwrap_or_else(|e| e.into_inner());
         let changed = *detected.ids != ids || detected.android != android;
         *detected = Detected { ids: Arc::new(ids), android };

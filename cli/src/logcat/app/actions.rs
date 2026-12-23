@@ -179,7 +179,7 @@ impl App {
     }
 
     fn export(&mut self, device: Device, file: PathBuf) {
-        let messages: Vec<_> = self.backlog.iter().cloned().collect();
+        let messages = self.messages();
         let filter = self.filter_field.text().to_owned();
         let project = self.project.clone();
         self.state.export_folder = file.parent().map(|folder| folder.to_string_lossy().into_owned());

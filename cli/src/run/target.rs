@@ -27,6 +27,8 @@ pub enum Target {
 
 /// 可以安装应用的设备。
 pub struct ReadyDevice {
+    /// 见 [`Device::id`]。
+    pub id: String,
     pub serial: String,
     pub name: String,
     pub sdk: i32,
@@ -111,7 +113,7 @@ impl Target {
         let abis =
             adb.run(TIMEOUT, &["-s", &serial, "shell", "getprop ro.product.cpu.abilist; getprop ro.product.cpu.abi"]).map_err(failed)?;
         let abis = abis.split([',', '\n', '\r']).map(str::trim).filter(|abi| !abi.is_empty()).map(str::to_owned).collect();
-        Ok(ReadyDevice { name: device.name.clone(), sdk: device.sdk(), abis, serial })
+        Ok(ReadyDevice { id: device.id().unwrap_or_default(), name: device.name.clone(), sdk: device.sdk(), abis, serial })
     }
 
     /// 启动的模拟器是否仍在运行。

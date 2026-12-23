@@ -33,6 +33,8 @@ pub struct State {
 
     pub device: Option<String>,
     pub filter: Option<String>,
+    /// 只在这次打开时代替 `filter`，用户没有修改时不保存。
+    pub temporary_filter: Option<String>,
     pub match_case: bool,
     pub soft_wrap: bool,
     pub compact_view: bool,
@@ -62,6 +64,7 @@ impl State {
             foldings: Vec::new(),
             device: text("device"),
             filter: text("filter"),
+            temporary_filter: None,
             match_case: flag("matchCase").unwrap_or(false),
             soft_wrap: flag("softWrap").unwrap_or(false),
             compact_view: false,

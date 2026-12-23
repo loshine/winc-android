@@ -37,6 +37,13 @@
         "placeholder": "%setting.applicationId.placeholder%"
       },
       {
+        "key": "logcatAfterRun",
+        "title": "%setting.logcatAfterRun.title%",
+        "description": "%setting.logcatAfterRun.description%",
+        "type": "boolean",
+        "default": true
+      },
+      {
         "key": "screenshotName",
         "title": "%setting.screenshotName.title%",
         "description": "%setting.screenshotName.description%",
@@ -336,7 +343,11 @@
             "--project",
             "${project:root}",
             "--sdk",
-            "${setting:sdkPath}"
+            "${setting:sdkPath}",
+            "--application-id",
+            "${setting:applicationId}",
+            "--logcat",
+            "${setting:logcatAfterRun}"
           ],
           "windows": [
             "-NoProfile",
@@ -349,7 +360,11 @@
             "--project",
             "${project:root}",
             "--sdk",
-            "${setting:sdkPath}"
+            "${setting:sdkPath}",
+            "--application-id",
+            "${setting:applicationId}",
+            "--logcat",
+            "${setting:logcatAfterRun}"
           ]
         },
         "cwd": "${project:root}",
@@ -373,6 +388,10 @@
             "${project:root}",
             "--sdk",
             "${setting:sdkPath}",
+            "--application-id",
+            "${setting:applicationId}",
+            "--logcat",
+            "${setting:logcatAfterRun}",
             "--select",
             "true",
             "--device",
@@ -392,6 +411,10 @@
             "${project:root}",
             "--sdk",
             "${setting:sdkPath}",
+            "--application-id",
+            "${setting:applicationId}",
+            "--logcat",
+            "${setting:logcatAfterRun}",
             "--select",
             "true",
             "--device",

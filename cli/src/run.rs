@@ -4,11 +4,12 @@ mod apk;
 mod installer;
 mod target;
 
-use std::io::Write;
+use std::io::{IsTerminal, Write};
 
 use crate::context::Context;
 use crate::gradle::{self, Gradle, Variant};
 use crate::json::{self, Value};
+use crate::logcat::{self, Launched};
 use crate::util::{data_folder, write_atomically};
 
 use target::Target;
@@ -18,6 +19,7 @@ const SELECT: &str = "Use the “Select Device & Variant” button to choose one
 
 /// 子命令 `run`。选项 `--select` 为 `true` 时，由 `--device`（见 [`crate::device::Device::id`]）
 /// 与 `--variant`（见 [`Variant::id`]）指定并记住，否则使用上次的选择。空的一项自动决定。
+/// 选项 `--logcat` 为 `true` 时，应用启动后在同一个终端中打开 Logcat。
 pub fn run(context: &Context) -> Result<String, String> {
     let adb = context.adb()?;
     let gradle = gradle::find(context)?;
@@ -37,7 +39,17 @@ pub fn run(context: &Context) -> Result<String, String> {
     let device = target.wait(adb)?;
     let app = apk::read(&folder, &device.abis)?;
     installer::install(adb, &device, &app)?;
-    installer::launch(adb, &device, &app.application_id)?;
+    if !installer::launch(adb, &device, &app.application_id)? || context.option("--logcat") != "true" {
+        return Ok(String::new());
+    }
+    if logcat::is_opened(context, &device.id) {
+        say("Its log is shown in the Logcat that is already open.");
+        return Ok(String::new());
+    }
+    // 不在终端中时不能显示。
+    if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
+        logcat::open(context, Some(Launched { application_id: app.application_id, device: device.id }))?;
+    }
     Ok(String::new())
 }
 
