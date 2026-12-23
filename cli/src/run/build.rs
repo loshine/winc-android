@@ -28,7 +28,7 @@ fn build_variant(context: &Context, clean: bool) -> Result<String, String> {
     let gradle = gradle::find(context)?;
     let variant = choose_variant(&gradle, &Saved::load(&gradle).variant)?;
     say(&format!("{} {variant}", if clean { "Rebuilding" } else { "Building" }));
-    let folder = gradle.build(&variant, clean)?;
+    let folder = gradle.build(&variant, clean)?.folder;
     let files: String = apk::files(&folder)?.iter().map(|file| format!("  {}\n", file.display())).collect();
     Ok(format!("\nBuilt {variant}\n{files}"))
 }

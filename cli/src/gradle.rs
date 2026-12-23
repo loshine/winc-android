@@ -48,6 +48,14 @@ impl Variant {
     }
 }
 
+/// 构建一个变体的结果。
+pub struct Built {
+    /// APK 所在的目录。
+    pub folder: PathBuf,
+    /// 代码所用的包名，可能与应用的包名不同。
+    pub namespace: String,
+}
+
 pub struct Gradle {
     pub root: PathBuf,
     /// 用户填写的 SDK 位置。
@@ -133,7 +141,7 @@ impl Gradle {
     }
 
     /// 构建变体并在终端中显示 Gradle 的输出，返回 APK 所在的目录。`clean` 表示先删除所有模块的构建结果。
-    pub fn build(&self, id: &str, clean: bool) -> Result<PathBuf, String> {
+    pub fn build(&self, id: &str, clean: bool) -> Result<Built, String> {
         let failed = |e: std::io::Error| format!("Failed to build the app - {e}");
         let (module, name) = id.rsplit_once(':').ok_or_else(|| format!("Unknown variant: {id}"))?;
         let task = format!("{module}:wincAndroidApk-{name}");
@@ -144,7 +152,9 @@ impl Gradle {
         let tasks = [CLEAN, &task];
         self.run(&tasks[usize::from(!clean)..], &output, false)?;
         let module = if module.is_empty() { String::from("root") } else { module[1..].replace(':', ".") };
-        fs::read_to_string(output.join(format!("{module}-{name}.apk.txt"))).map(PathBuf::from).map_err(failed)
+        let text = fs::read_to_string(output.join(format!("{module}-{name}.apk.txt"))).map_err(failed)?;
+        let (namespace, folder) = text.split_once('\n').unwrap_or_default();
+        Ok(Built { folder: PathBuf::from(folder), namespace: namespace.to_owned() })
     }
 
     /// 删除所有模块的构建结果，在终端中显示 Gradle 的输出。不用初始化脚本，因此不限 Android Gradle 插件的版本。

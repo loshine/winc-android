@@ -1,6 +1,6 @@
 // 由 winc-android 附加到构建中，不改动项目。结果写入系统属性 winc.android.model 指定的目录：
 // - 任务 wincAndroidModel：每个应用模块的变体
-// - 任务 wincAndroidApk-变体：构建这个变体，写入 APK 所在的目录
+// - 任务 wincAndroidApk-变体：构建这个变体，写入它的 namespace 与 APK 所在的目录，各占一行
 // 需要 AGP 7.0 或更高版本。任务兼容配置缓存，因此闭包只能引用局部变量。
 
 def configure = { project ->
@@ -29,11 +29,13 @@ def configure = { project ->
             // 初始化脚本不能直接引用 AGP 的类。
             def type = variant.class.classLoader.loadClass('com.android.build.api.artifact.SingleArtifact$APK')
             def apk = variant.artifacts.get(type.getField('INSTANCE').get(null))
+            // 没有这个属性的版本留空，类名按应用的包名补全。
+            def namespace = variant.hasProperty('namespace') ? variant.namespace : project.provider { '' }
             def result = file + '-' + variant.name + '.apk.txt'
             project.tasks.register('wincAndroidApk-' + variant.name) {
                 inputs.files(apk)
                 doLast {
-                    new File(System.getProperty('winc.android.model'), result).setText(apk.get().asFile.path, 'UTF-8')
+                    new File(System.getProperty('winc.android.model'), result).setText(namespace.get() + '\n' + apk.get().asFile.path, 'UTF-8')
                 }
             }
         }

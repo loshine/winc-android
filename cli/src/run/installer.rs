@@ -1,4 +1,4 @@
-//! 在设备上安装与启动应用。
+//! 在设备上安装应用。
 
 use std::io::{IsTerminal, Write};
 use std::time::Duration;
@@ -14,17 +14,18 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 /// 通过无线网络安装较大的应用可能需要几分钟。
 const INSTALL_TIMEOUT: Duration = Duration::from_secs(600);
 /// 从这个版本起可以只为当前用户安装，并能查询可以启动的界面。
-const NOUGAT: i32 = 24;
+pub const NOUGAT: i32 = 24;
 
-/// 安装应用，保留已有的数据。需要先卸载时询问用户。
-pub fn install(adb: &Adb, device: &ReadyDevice, apk: &Apk) -> Result<(), String> {
+/// 安装应用，保留已有的数据。需要先卸载时询问用户。`flags` 是追加给 `adb install` 的参数，以空格分隔。
+pub fn install(adb: &Adb, device: &ReadyDevice, apk: &Apk, flags: &str) -> Result<(), String> {
     say(&format!("Installing {} on {}", file_name(&apk.file), device.name));
     let file = apk.file.to_string_lossy();
     // 允许只供测试的应用，它们不能通过其他方式安装。
     let mut args = vec!["-s", &device.serial, "install", "-r", "-t"];
-    if device.sdk >= NOUGAT {
+    if device.sdk >= NOUGAT && !flags.split_whitespace().any(|flag| flag == "--user") {
         args.extend(["--user", "current"]);
     }
+    args.extend(flags.split_whitespace());
     args.push(&file);
     let install = || adb.run(INSTALL_TIMEOUT, &args).map_err(|e| e.to_string());
     // 旧版本的 adb 失败时退出码也为 0。
@@ -40,36 +41,6 @@ pub fn install(adb: &Adb, device: &ReadyDevice, apk: &Apk) -> Result<(), String>
     }
     adb.run(TIMEOUT, &["-s", &device.serial, "uninstall", id]).map_err(|e| format!("{id} was not uninstalled - {e}"))?;
     install().map(drop).map_err(|output| format!("The app was not installed. {}", Failure::of(&output).explain()))
-}
-
-/// 启动应用的主界面，返回启动的界面或包名。没有主界面时返回 `None`。
-pub fn launch(adb: &Adb, device: &ReadyDevice, id: &str) -> Result<Option<String>, String> {
-    let shell = |command: &str| adb.run(TIMEOUT, &["-s", &device.serial, "shell", command]).map_err(|e| e.to_string());
-    if device.sdk < NOUGAT {
-        // 这些版本不能查询界面，由 monkey 查找并启动。
-        return match shell(&format!("monkey -p {id} -c android.intent.category.LAUNCHER 1")) {
-            Ok(_) => Ok(Some(id.to_owned())),
-            Err(e) if e.contains("No activities found") => Ok(None),
-            Err(e) => Err(e),
-        };
-    }
-    for category in ["LAUNCHER", "LEANBACK_LAUNCHER"] {
-        let intent = format!("-a android.intent.action.MAIN -c android.intent.category.{category}");
-        let list = shell(&format!("cmd package query-activities --user current --brief {intent} -p {id}"))?;
-        let Some(activity) = first_activity(&list, id) else { continue };
-        // 内部类的名称含有 $。
-        let output = shell(&format!("am start {intent} -n '{activity}'"))?;
-        return match output.lines().find(|line| line.starts_with("Error")) {
-            Some(line) => Err(line.to_owned()),
-            None => Ok(Some(activity.to_owned())),
-        };
-    }
-    Ok(None)
-}
-
-/// 每个界面占一行，形如 `包名/.类名`，其余行是说明。
-fn first_activity<'a>(list: &'a str, id: &str) -> Option<&'a str> {
-    list.lines().map(str::trim).find(|line| line.strip_prefix(id).is_some_and(|rest| rest.starts_with('/')))
 }
 
 /// 安装失败的原因。
@@ -109,7 +80,11 @@ impl<'a> Failure<'a> {
             "INSTALL_PARSE_FAILED_NO_CERTIFICATES" => "The APK is not signed. Specify a signing configuration for this variant.",
             "INSTALL_FAILED_OLDER_SDK" => "The Android version of the device is lower than the minSdk of the app.",
             "INSTALL_FAILED_INSUFFICIENT_STORAGE" => "The device does not have enough storage.",
-            "" => return self.message.to_owned(),
+            // 参数有误时，系统输出异常与调用栈。
+            "" => {
+                let exception = regex!(r"(?m)^\s*(?:java|android)\.[\w.$]+: (.+?)\s*$").captures(self.message);
+                return exception.map_or(self.message, |found| found.get(1).map_or("", |group| group.as_str())).to_owned();
+            }
             code if self.message.is_empty() => return code.to_owned(),
             code => return format!("{code}: {}", self.message),
         };
@@ -144,14 +119,8 @@ mod tests {
         let failure = Failure::of("Failure [INSTALL_FAILED_OLDER_SDK]");
         assert_eq!((failure.code, failure.message, failure.needs_uninstall()), ("INSTALL_FAILED_OLDER_SDK", "", false));
         assert_eq!(Failure::of("Failure [X: a [b] c]\r\n").explain(), "X: a [b] c");
+        let output = "adb: failed to install a.apk: \nException occurred while executing:\njava.lang.IllegalArgumentException: Unknown option --x\r\n\tat a.b(C.java:1)\n";
+        assert_eq!(Failure::of(output).explain(), "Unknown option --x");
         assert_eq!(Failure::of("adb: device offline\n").explain(), "adb: device offline");
-    }
-
-    #[test]
-    fn finds_activities() {
-        let list = "1 activities found:\n  Activity #0:\n    priority=0 match=0x108000\n    com.a/.Main$Inner\n";
-        assert_eq!(first_activity(list, "com.a"), Some("com.a/.Main$Inner"));
-        assert_eq!(first_activity("No activities found", "com.a"), None);
-        assert_eq!(first_activity("com.ab/.Main", "com.a"), None);
     }
 }

@@ -12,6 +12,14 @@ Run **Android: Add Run Configuration** once, from the command palette or the pro
 
 The configuration contains the location of the plugin and the plugin settings on this computer, so do not commit it. Add it again after changing the settings or if the plugin was moved. Everything else in the file is kept. Winc's stop button ends the build or closes Logcat, but does not stop the app on the device.
 
+The other fields are optional:
+
+- **Activity or Link to Launch**: the class name of an activity as in the manifest, such as `.DetailActivity`, or a link, such as `app://detail/1`. By default the main activity is launched. An activity must be exported (`android:exported="true"`).
+- **Launch Flags**: added to `am start`, such as `--es id '1 2'` to pass a string to the activity.
+- **Install Flags**: added to `adb install`, such as `-g` to grant all permissions.
+
+The configuration is named after the variant and what is launched, and replaces one with the same name. To keep both, for example with different flags, change the `name` in `.winc/run.json` first. You can also edit the fields there, written as `--launch=…`, `--launch-flags=…` and `--install-flags=…`.
+
 **Android: Run App** in the command palette runs the app without a configuration.
 
 Click **Select Device** in the toolbar to choose where the app runs. An emulator that is not running is started when you run the app. With **Auto**, it runs on the only connected device, or on the only emulator if none is connected.

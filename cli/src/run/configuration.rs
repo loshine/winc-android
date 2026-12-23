@@ -12,6 +12,8 @@ use crate::gradle;
 use crate::json::{self, Value};
 use crate::util::write_atomically;
 
+use super::launch::is_link;
+
 const FILE: &str = ".winc/run.json";
 
 /// 子命令 `add-run-configuration`。选项 `--variant` 见 [`gradle::Variant::id`]，为空时使用由 [`super::select`] 记住的。
@@ -20,8 +22,11 @@ pub fn add(context: &Context) -> Result<String, String> {
     let gradle = gradle::find(context)?;
     let variant = Some(context.option("--variant")).filter(|id| *id != gradle::AUTO).unwrap_or_default();
     let name = match variant.rsplit_once(':') {
-        Some((module, name)) => format!("{} {name}", gradle.title(if module.is_empty() { ":" } else { module })),
-        None => String::from("Android App"),
+        Some((module, name)) => {
+            let module = gradle.title(if module.is_empty() { ":" } else { module });
+            format!("{module} {name}{}", suffix(context.option("--launch")))
+        }
+        None => format!("Android App{}", suffix(context.option("--launch"))),
     };
     let entry = Value::object([
         ("name", (&name).into()),
@@ -41,6 +46,12 @@ pub fn add(context: &Context) -> Result<String, String> {
     Ok(format!("{done} {FILE}. Choose it in the run menu of the terminal panel."))
 }
 
+/// 使启动不同内容的配置名称不同，不互相替换。
+fn suffix(launch: &str) -> String {
+    let name = if is_link(launch) { launch } else { launch.rsplit(['.', '/']).next().unwrap_or_default() };
+    if name.is_empty() { String::new() } else { format!(" - {name}") }
+}
+
 fn arguments(context: &Context, variant: &str) -> Vec<String> {
     let launcher = Path::new(context.option("--launcher"));
     let path = |name: &str| launcher.join(name).to_string_lossy().into_owned();
@@ -58,6 +69,13 @@ fn arguments(context: &Context, variant: &str) -> Vec<String> {
     for (name, value) in std::iter::once(("--variant", variant)).chain(others) {
         if !value.is_empty() {
             arguments.extend([name.to_owned(), value.to_owned()]);
+        }
+    }
+    // 这些值可能以 `--` 开头。
+    for name in ["--launch", "--launch-flags", "--install-flags"] {
+        let value = context.option(name);
+        if !value.is_empty() {
+            arguments.push(format!("{name}={value}"));
         }
     }
     arguments
@@ -196,6 +214,14 @@ mod tests {
     fn names(text: &str) -> Vec<String> {
         let value = json::parse(&without_comments(text).0).unwrap();
         value.get("configurations").items().iter().map(|item| item.get("name").as_str().unwrap().to_owned()).collect()
+    }
+
+    #[test]
+    fn names_what_is_launched() {
+        assert_eq!(
+            ["", ".ui.Main", "com.a/.Main", "Main", "app://a.b/c"].map(suffix),
+            ["", " - Main", " - Main", " - Main", " - app://a.b/c"]
+        );
     }
 
     #[test]

@@ -41,14 +41,17 @@ impl Context {
     }
 }
 
-/// 值为空时可能整个缺失，后面紧跟着下一个选项。
+/// 写作 `--名称 值` 或 `--名称=值`。前一种的值为空时可能整个缺失，后面紧跟着下一个选项，因此可能以 `--` 开头的值须用后一种。
 fn options(args: impl Iterator<Item = String>) -> HashMap<String, String> {
     let mut options = HashMap::new();
     let mut args = args.peekable();
     while let Some(name) = args.next() {
-        if name.starts_with("--")
-            && let Some(value) = args.next_if(|next| !next.starts_with("--"))
-        {
+        if !name.starts_with("--") {
+            continue;
+        }
+        if let Some((name, value)) = name.split_once('=') {
+            options.insert(name.to_owned(), value.to_owned());
+        } else if let Some(value) = args.next_if(|next| !next.starts_with("--")) {
             options.insert(name, value);
         }
     }
@@ -58,6 +61,12 @@ fn options(args: impl Iterator<Item = String>) -> HashMap<String, String> {
 #[cfg(test)]
 mod tests {
     use super::options;
+
+    #[test]
+    fn reads_joined_values() {
+        let options = options(["--launch-flags=--es a 'b=c'", "--launch=", "--sdk", "/s"].map(str::to_owned).into_iter());
+        assert_eq!((&*options["--launch-flags"], &*options["--launch"], &*options["--sdk"]), ("--es a 'b=c'", "", "/s"));
+    }
 
     #[test]
     fn skips_options_without_value() {

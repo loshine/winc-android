@@ -8,7 +8,7 @@ use crate::adb::Adb;
 use crate::context::Context;
 use crate::gradle;
 
-use super::installer;
+use super::launch::Launch;
 use super::saved::Saved;
 use super::target::{self, ReadyDevice};
 
@@ -21,11 +21,11 @@ pub fn stop(context: &Context) -> Result<String, String> {
     Ok(format!("Stopped {app}"))
 }
 
-/// 子命令 `restart`，不重新构建与安装。
+/// 子命令 `restart`，不重新构建与安装，启动主界面。
 pub fn restart(context: &Context) -> Result<String, String> {
     let app = App::last(context)?;
     app.force_stop()?;
-    match installer::launch(app.adb, &app.device, &app.id)? {
+    match Launch::default().start(app.adb, &app.device, &app.id, "")? {
         Some(_) => Ok(format!("Restarted {app}")),
         None => Err(format!("{} has no launcher activity to start.", app.id)),
     }

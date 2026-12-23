@@ -78,23 +78,24 @@ fn run(command: &str, args: impl Iterator<Item = String>) -> Result<String, Stri
 mod tests {
     use super::run;
 
-    /// Winc 忽略同一栏中多出的按钮，`winc plugin check` 不会指出。
+    /// Winc 忽略同一栏中多出的按钮，`winc plugin check` 不会指出。多出的输入也被忽略，用到它们的命令随之失效。
     #[test]
-    fn keeps_buttons_within_limit() {
+    fn stays_within_limits() {
         let plugin = crate::json::parse(include_str!("../../plugins/android/plugin.json")).unwrap();
         let buttons = plugin.get("contributes").get("buttons").items();
         assert!(!buttons.is_empty());
+        assert!(plugin.get("contributes").get("inputs").items().len() <= 16);
         for bar in ["toolbar", "statusBar", "tabBar"] {
             assert!(buttons.iter().filter(|button| button.get("where").as_str() == Some(bar)).count() <= 4, "{bar}");
         }
     }
 
-    /// 设备与变体由程序保存。让 Winc 也记住的话，命令不再询问，就无法重新选择。
+    /// 设备、变体与运行配置由程序保存。让 Winc 也记住的话，命令不再询问，就无法重新选择。
     #[test]
     fn always_asks_for_selection() {
         let plugin = crate::json::parse(include_str!("../../plugins/android/plugin.json")).unwrap();
         let inputs = plugin.get("contributes").get("inputs").items();
-        for key in ["runDevice", "runVariant"] {
+        for key in ["runDevice", "runVariant", "launchTarget", "launchFlags", "installFlags"] {
             let input = inputs.iter().find(|input| input.get("key").as_str() == Some(key)).unwrap();
             assert_eq!(input.get("remember").as_bool(), Some(false), "{key}");
         }

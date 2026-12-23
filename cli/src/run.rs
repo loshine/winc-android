@@ -5,6 +5,7 @@ pub mod build;
 pub mod configuration;
 pub mod control;
 mod installer;
+mod launch;
 mod saved;
 pub mod select;
 mod target;
@@ -15,10 +16,12 @@ use crate::context::Context;
 use crate::gradle::{self, Gradle, Variant};
 use crate::logcat::{self, Launched};
 
+use launch::Launch;
 use saved::Saved;
 use target::Target;
 
 /// 子命令 `run`，使用由 [`select`] 记住的设备与变体，没有选择时自动决定。选项 `--variant` 指定另外的变体，不记住。
+/// 选项 `--install-flags` 见 [`installer::install`]，`--launch` 与 `--launch-flags` 见 [`Launch`]。
 /// 选项 `--logcat` 为 `true` 时，应用启动后在同一个终端中打开 Logcat。
 pub fn run(context: &Context) -> Result<String, String> {
     let adb = context.adb()?;
@@ -30,14 +33,15 @@ pub fn run(context: &Context) -> Result<String, String> {
     let variant = context.option("--variant");
     let variant = choose_variant(&gradle, if variant.is_empty() { &selection.variant } else { variant })?;
     say(&format!("Building {variant}"));
-    let folder = gradle.build(&variant, false)?;
+    let built = gradle.build(&variant, false)?;
     let device = target.wait(adb)?;
-    let app = apk::read(&folder, &device.abis)?;
-    installer::install(adb, &device, &app)?;
+    let app = apk::read(&built.folder, &device.abis)?;
+    installer::install(adb, &device, &app, context.option("--install-flags"))?;
     let launched = Launched { application_id: app.application_id, device: device.id.clone() };
     Saved::update(&gradle, |saved| saved.last = Some(launched.clone()));
-    let started =
-        installer::launch(adb, &device, &launched.application_id).map_err(|e| format!("The app was installed but not started. {e}"))?;
+    let started = Launch::of(context)
+        .start(adb, &device, &launched.application_id, &built.namespace)
+        .map_err(|e| format!("The app was installed but not started. {e}"))?;
     let Some(started) = started else {
         say("The app was installed. It has no launcher activity to start.");
         return Ok(String::new());

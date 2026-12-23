@@ -154,6 +154,36 @@
         }
       },
       {
+        "key": "launchTarget",
+        "title": "%input.launchTarget%",
+        "description": "%input.launchTarget.description%",
+        "type": "text",
+        "required": false,
+        "remember": false,
+        "default": "",
+        "placeholder": "%input.launchTarget.placeholder%"
+      },
+      {
+        "key": "launchFlags",
+        "title": "%input.launchFlags%",
+        "description": "%input.launchFlags.description%",
+        "type": "text",
+        "required": false,
+        "remember": false,
+        "default": "",
+        "placeholder": "%input.launchFlags.placeholder%"
+      },
+      {
+        "key": "installFlags",
+        "title": "%input.installFlags%",
+        "description": "%input.installFlags.description%",
+        "type": "text",
+        "required": false,
+        "remember": false,
+        "default": "",
+        "placeholder": "%input.installFlags.placeholder%"
+      },
+      {
         "key": "screenshotDevice",
         "title": "%input.device%",
         "type": "choice",
@@ -524,7 +554,10 @@
             "--logcat",
             "${setting:logcatAfterRun}",
             "--launcher",
-            "${plugin:dir}/launcher"
+            "${plugin:dir}/launcher",
+            "--launch=${input:launchTarget}",
+            "--launch-flags=${input:launchFlags}",
+            "--install-flags=${input:installFlags}"
           ],
           "windows": [
             "-NoProfile",
@@ -545,7 +578,10 @@
             "--logcat",
             "${setting:logcatAfterRun}",
             "--launcher",
-            "${plugin:dir}/launcher"
+            "${plugin:dir}/launcher",
+            "--launch=${input:launchTarget}",
+            "--launch-flags=${input:launchFlags}",
+            "--install-flags=${input:installFlags}"
           ]
         },
         "cwd": "${project:root}",
