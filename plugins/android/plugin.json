@@ -75,6 +75,12 @@
         "type": "choice",
         "required": false,
         "remember": false,
+        "options": [
+          "ALL"
+        ],
+        "optionLabels": [
+          "%device.all%"
+        ],
         "discover": {
           "command": {
             "command": {

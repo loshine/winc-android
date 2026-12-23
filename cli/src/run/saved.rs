@@ -9,12 +9,12 @@ use crate::util::{data_folder, write_atomically};
 
 #[derive(Default)]
 pub struct Saved {
-    /// 用户选择的设备，见 [`crate::device::Device::id`]，为空时自动决定。
+    /// 用户选择的设备，见 [`super::target::Target::prepare`]。
     pub device: String,
     /// 用户选择的变体，见 [`crate::gradle::Variant::id`]，为空时自动决定。
     pub variant: String,
-    /// 最近一次安装的应用与它所在的设备。
-    pub last: Option<Launched>,
+    /// 最近一次安装的应用，每台设备一项。
+    pub last: Vec<Launched>,
 }
 
 impl Saved {
@@ -32,18 +32,19 @@ impl Saved {
 
     fn of(value: &Value) -> Self {
         let text = |value: &Value, key| value.get(key).as_str().map(str::to_owned);
-        let last = value.get("last");
+        let last = value.get("last").items().iter();
         Self {
             device: text(value, "device").unwrap_or_default(),
             variant: text(value, "variant").unwrap_or_default(),
-            last: text(last, "applicationId").zip(text(last, "device")).map(|(application_id, device)| Launched { application_id, device }),
+            last: last
+                .filter_map(|app| Some(Launched { application_id: text(app, "applicationId")?, device: text(app, "device")? }))
+                .collect(),
         }
     }
 
     fn to_json(&self) -> Value {
-        let last = self.last.as_ref().map_or(Value::Null, |last| {
-            Value::object([("applicationId", (&last.application_id).into()), ("device", (&last.device).into())])
-        });
+        let app = |app: &Launched| Value::object([("applicationId", (&app.application_id).into()), ("device", (&app.device).into())]);
+        let last = Value::Array(self.last.iter().map(app).collect());
         Value::object([("device", (&self.device).into()), ("variant", (&self.variant).into()), ("last", last)])
     }
 
@@ -65,11 +66,11 @@ mod tests {
     #[test]
     fn restores_saved_values() {
         let last = Launched { application_id: String::from("com.a"), device: String::from("AVD:P") };
-        let saved = Saved { device: String::from("d"), variant: String::from(":app:debug"), last: Some(last) };
+        let saved = Saved { device: String::from("d"), variant: String::from(":app:debug"), last: vec![last] };
         let restored = Saved::of(&json::parse(&saved.to_json().to_string()).unwrap());
-        let last = restored.last.unwrap();
+        let last = &restored.last[0];
         assert_eq!((&*restored.device, &*restored.variant, &*last.application_id, &*last.device), ("d", ":app:debug", "com.a", "AVD:P"));
         // 还没有运行过。
-        assert!(Saved::of(&json::parse(r#"{"device":"d","variant":""}"#).unwrap()).last.is_none());
+        assert!(Saved::of(&json::parse(r#"{"device":"d","variant":""}"#).unwrap()).last.is_empty());
     }
 }

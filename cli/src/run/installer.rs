@@ -16,9 +16,26 @@ const INSTALL_TIMEOUT: Duration = Duration::from_secs(600);
 /// 从这个版本起可以只为当前用户安装，并能查询可以启动的界面。
 pub const NOUGAT: i32 = 24;
 
-/// 安装应用，保留已有的数据。需要先卸载时询问用户。`flags` 是追加给 `adb install` 的参数，以空格分隔。
-pub fn install(adb: &Adb, device: &ReadyDevice, apk: &Apk, flags: &str) -> Result<(), String> {
+/// 安装应用，保留已有的数据。需要先卸载已安装的应用时返回原因，见 [`replace`]。`flags` 是追加给 `adb install` 的参数，以空格分隔。
+pub fn install(adb: &Adb, device: &ReadyDevice, apk: &Apk, flags: &str) -> Result<Option<String>, String> {
     say(&format!("Installing {} on {}", file_name(&apk.file), device.name));
+    let Err(output) = adb_install(adb, device, apk, flags) else { return Ok(None) };
+    let failure = Failure::of(&output);
+    if failure.needs_uninstall() { Ok(Some(failure.explain())) } else { Err(format!("The app was not installed. {}", failure.explain())) }
+}
+
+/// 询问用户，同意后卸载已安装的应用，连同它的数据，再重新安装。`reason` 由 [`install`] 返回。
+pub fn replace(adb: &Adb, device: &ReadyDevice, apk: &Apk, flags: &str, reason: &str) -> Result<(), String> {
+    let id = &apk.application_id;
+    if !confirm(&format!("{reason}\nUninstall {id} from {} and delete its data?", device.name)) {
+        return Err(String::from("The app was not installed."));
+    }
+    adb.run(TIMEOUT, &["-s", &device.serial, "uninstall", id]).map_err(|e| format!("{id} was not uninstalled - {e}"))?;
+    adb_install(adb, device, apk, flags).map_err(|output| format!("The app was not installed. {}", Failure::of(&output).explain()))
+}
+
+/// 失败时返回 adb 的输出。
+fn adb_install(adb: &Adb, device: &ReadyDevice, apk: &Apk, flags: &str) -> Result<(), String> {
     let file = apk.file.to_string_lossy();
     // 允许只供测试的应用，它们不能通过其他方式安装。
     let mut args = vec!["-s", &device.serial, "install", "-r", "-t"];
@@ -27,20 +44,9 @@ pub fn install(adb: &Adb, device: &ReadyDevice, apk: &Apk, flags: &str) -> Resul
     }
     args.extend(flags.split_whitespace());
     args.push(&file);
-    let install = || adb.run(INSTALL_TIMEOUT, &args).map_err(|e| e.to_string());
+    let output = adb.run(INSTALL_TIMEOUT, &args).map_err(|e| e.to_string())?;
     // 旧版本的 adb 失败时退出码也为 0。
-    let result = install().and_then(|output| if output.contains("Failure [") { Err(output) } else { Ok(()) });
-    let Err(output) = result else { return Ok(()) };
-    let failure = Failure::of(&output);
-    if !failure.needs_uninstall() {
-        return Err(format!("The app was not installed. {}", failure.explain()));
-    }
-    let id = &apk.application_id;
-    if !confirm(&format!("{}\nUninstall {id} from {} and delete its data?", failure.explain(), device.name)) {
-        return Err(String::from("The app was not installed."));
-    }
-    adb.run(TIMEOUT, &["-s", &device.serial, "uninstall", id]).map_err(|e| format!("{id} was not uninstalled - {e}"))?;
-    install().map(drop).map_err(|output| format!("The app was not installed. {}", Failure::of(&output).explain()))
+    if output.contains("Failure [") { Err(output) } else { Ok(()) }
 }
 
 /// 安装失败的原因。

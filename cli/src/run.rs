@@ -4,6 +4,7 @@ mod apk;
 pub mod build;
 pub mod configuration;
 pub mod control;
+mod deploy;
 mod installer;
 mod launch;
 mod saved;
@@ -14,8 +15,9 @@ use std::io::{IsTerminal, Write};
 
 use crate::context::Context;
 use crate::gradle::{self, Gradle, Variant};
-use crate::logcat::{self, Launched};
+use crate::logcat;
 
+use deploy::Deployment;
 use launch::Launch;
 use saved::Saved;
 use target::Target;
@@ -29,34 +31,25 @@ pub fn run(context: &Context) -> Result<String, String> {
     let selection = Saved::load(&gradle);
 
     // 先确定设备，避免构建之后才发现没有连接。模拟器在构建的同时启动。
-    let target = Target::prepare(context, adb, &selection.device)?;
+    let targets = Target::prepare(context, adb, &selection.device)?;
     let variant = context.option("--variant");
     let variant = choose_variant(&gradle, if variant.is_empty() { &selection.variant } else { variant })?;
     say(&format!("Building {variant}"));
     let built = gradle.build(&variant, false)?;
-    let device = target.wait(adb)?;
-    let app = apk::read(&built.folder, &device.abis)?;
-    installer::install(adb, &device, &app, context.option("--install-flags"))?;
-    let launched = Launched { application_id: app.application_id, device: device.id.clone() };
-    Saved::update(&gradle, |saved| saved.last = Some(launched.clone()));
-    let started = Launch::of(context)
-        .start(adb, &device, &launched.application_id, &built.namespace)
-        .map_err(|e| format!("The app was installed but not started. {e}"))?;
-    let Some(started) = started else {
-        say("The app was installed. It has no launcher activity to start.");
-        return Ok(String::new());
-    };
-    say(&format!("Started {started}"));
+    let deployment =
+        Deployment { adb, gradle: &gradle, built: &built, install_flags: context.option("--install-flags"), launch: Launch::of(context) };
+    let started = deployment.run(targets)?;
+    let Some(first) = started.first() else { return Ok(String::new()) };
     if context.option("--logcat") != "true" {
         return Ok(String::new());
     }
-    if logcat::is_opened(context, &device.id) {
+    if started.iter().any(|app| logcat::is_opened(context, &app.device)) {
         say("Its log is shown in the Logcat that is already open.");
         return Ok(String::new());
     }
-    // 不在终端中时不能显示。
+    // 不在终端中时不能显示。Logcat 一次显示一台设备，可以在其中切换。
     if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
-        logcat::open(context, Some(launched))?;
+        logcat::open(context, Some(first.clone()))?;
     }
     Ok(String::new())
 }

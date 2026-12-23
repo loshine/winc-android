@@ -24,6 +24,8 @@ The configuration is named after the variant and what is launched, and replaces 
 
 Click **Select Device** in the toolbar to choose where the app runs. An emulator that is not running is started when you run the app. With **Auto**, it runs on the only connected device, or on the only emulator if none is connected.
 
+Choose **All connected devices** to run on every connected device and running emulator at the same time. The app is built once. If it cannot be started on one device, it is still started on the others, and the failures are listed at the end. Logcat shows one device at a time; switch in its device menu.
+
 Run **Android: Select Variant**, also in the project menu, to choose the module and variant for **Android: Run App**, building and configurations added with **Auto**. With **Auto**, the default variant of the first app module is used, preferably `:app`.
 
 Both choices are remembered for each project.
@@ -36,7 +38,7 @@ If the build fails, the errors are listed at the end of the output and reported 
 
 App data is kept. If the installed app has a different signature or a newer version, you are asked before it is uninstalled. Dynamic feature modules are not installed yet.
 
-**Android: Stop App** stops the app you last ran from Winc, on the device it ran on. **Android: Restart App**, **Android: Clear App Data** and **Android: Uninstall App** work the same way. All of them are in the project menu and the command palette. Restarting does not build or install again. You are asked before data is cleared or the app is uninstalled.
+**Android: Stop App** stops the app you last ran from Winc, on every device it ran on that time. **Android: Restart App**, **Android: Clear App Data** and **Android: Uninstall App** work the same way. All of them are in the project menu and the command palette. Restarting does not build or install again. You are asked before data is cleared or the app is uninstalled.
 
 **Android: Build App** builds the selected variant without installing it, and shows where the APK is. **Android: Clean Project** deletes the build output of all modules, and **Android: Rebuild App** does both. They are in the same menus and need no device.
 

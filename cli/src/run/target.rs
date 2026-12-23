@@ -14,6 +14,8 @@ use super::say;
 
 /// 提示用户选择设备，名称与工具栏按钮一致。
 const SELECT: &str = "Use the “Select Device” button to choose one.";
+/// 代替设备，表示所有已连接的设备。与 plugin.json 中的选项一致，会显示在对话框中。
+pub const ALL: &str = "ALL";
 const TIMEOUT: Duration = Duration::from_secs(10);
 const INTERVAL: Duration = Duration::from_secs(1);
 
@@ -60,9 +62,19 @@ impl ReadyDevice {
 }
 
 impl Target {
-    /// `id` 见 [`Device::id`]，为空时自动决定。未启动的模拟器在这里开始启动，不等待。
-    pub fn prepare(context: &Context, adb: &Adb, id: &str) -> Result<Self, String> {
+    /// `id` 见 [`Device::id`]，也可以是 [`ALL`]，为空时自动决定。未启动的模拟器在这里开始启动，不等待。
+    pub fn prepare(context: &Context, adb: &Adb, id: &str) -> Result<Vec<Self>, String> {
         let connected = serials(adb)?;
+        if id != ALL {
+            return Self::one(context, adb, id, connected).map(|target| vec![target]);
+        }
+        if connected.is_empty() {
+            return Err(format!("No connected devices. Connect a device or start an emulator. {SELECT}"));
+        }
+        Ok(connected.into_iter().map(Self::Serial).collect())
+    }
+
+    fn one(context: &Context, adb: &Adb, id: &str, connected: Vec<String>) -> Result<Self, String> {
         if let Some(avd) = id.strip_prefix(AVD_PREFIX) {
             return match running(adb, avd) {
                 Some(serial) => Ok(Self::Serial(serial)),
@@ -80,7 +92,7 @@ impl Target {
                 [] => Err(String::from("No connected devices. Connect a device or create an emulator.")),
                 _ => Err(format!("No connected devices. {SELECT}")),
             },
-            _ => Err(format!("Several devices are connected. {SELECT}")),
+            _ => Err(String::from("Several devices are connected. Use the “Select Device” button to choose one or all of them.")),
         }
     }
 
@@ -96,6 +108,14 @@ impl Target {
         let on_exit = move |reason| drop(sender.send(reason));
         emulator.start(avd, log, on_exit).map_err(|e| failed(avd, Some(e.to_string())))?;
         Ok(Self::Avd { name: avd.to_owned(), exited })
+    }
+
+    /// 还不能查询设备时用来称呼它。
+    pub fn title(&self) -> String {
+        match self {
+            Self::Serial(serial) => serial.clone(),
+            Self::Avd { name, .. } => avd_title(name),
+        }
     }
 
     /// 等待系统启动完成。
