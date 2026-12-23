@@ -1,6 +1,6 @@
-# 构建产物：运行 logcat/build.sh 生成
-/logcat/target/
-/plugins/android/logcat/bin/
+# 构建产物：运行 cli/build.sh 生成
+/cli/target/
+/plugins/android/launcher/bin/
 
 # release.sh 生成的发布文件与 winc plugin pack 生成的安装包
 /dist/

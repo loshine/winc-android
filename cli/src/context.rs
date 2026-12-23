@@ -1,0 +1,61 @@
+//! 各个子命令共用的运行环境：adb、项目与命令行选项。
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+use crate::adb::{self, Adb};
+use crate::util::absolute;
+
+pub struct Context {
+    /// 找不到时为 `None`。
+    pub adb: Option<Adb>,
+    /// 项目的根目录。
+    pub root: PathBuf,
+    options: HashMap<String, String>,
+}
+
+impl Context {
+    /// `args` 是子命令之后的参数。
+    pub fn new(args: impl Iterator<Item = String>) -> Self {
+        let options = options(args);
+        let root = absolute(Path::new(options.get("--project").map_or("", String::as_str)));
+        let sdk = options.get("--sdk").map(String::as_str).filter(|sdk| !sdk.trim().is_empty());
+        Self { adb: Adb::find(sdk, &root), root, options }
+    }
+
+    /// 选项的值，没有设置时为空。
+    pub fn option(&self, name: &str) -> &str {
+        self.options.get(name).map_or("", |value| value.trim())
+    }
+
+    pub fn adb(&self) -> Result<&Adb, String> {
+        self.adb.as_ref().ok_or_else(|| adb::NOT_FOUND.to_owned())
+    }
+}
+
+/// 值为空时可能整个缺失，后面紧跟着下一个选项。
+fn options(args: impl Iterator<Item = String>) -> HashMap<String, String> {
+    let mut options = HashMap::new();
+    let mut args = args.peekable();
+    while let Some(name) = args.next() {
+        if name.starts_with("--")
+            && let Some(value) = args.next_if(|next| !next.starts_with("--"))
+        {
+            options.insert(name, value);
+        }
+    }
+    options
+}
+
+#[cfg(test)]
+mod tests {
+    use super::options;
+
+    #[test]
+    fn skips_options_without_value() {
+        let args = ["--project", "/p", "--sdk", "--application-id", "com.a"].map(str::to_owned);
+        let options = options(args.into_iter());
+        assert_eq!(options.len(), 2);
+        assert_eq!(options["--application-id"], "com.a");
+    }
+}

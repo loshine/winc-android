@@ -59,7 +59,7 @@
 
 ## 依赖
 
-首次使用和更新后，插件会从 [GitHub 发布页](https://github.com/loshine/winc-android/releases)下载适合本机的 Logcat 程序（约 1.5 MB），并用插件自带的校验值核对。下载失败时，终端或通知会显示需要自行下载的文件和存放位置。
+首次使用和更新后，插件会从 [GitHub 发布页](https://github.com/loshine/winc-android/releases)下载适合本机的程序（约 1.5 MB），并用插件自带的校验值核对。下载失败时，终端或通知会显示需要自行下载的文件和存放位置。
 
 支持 macOS（Apple 芯片与 Intel）、Linux（x86_64 与 ARM64）和 Windows（x86_64）。需要本机已有 **adb**（Android SDK Platform-Tools）：依次查找插件设置中的 SDK 路径、`ANDROID_HOME`、`ANDROID_SDK_ROOT`、`local.properties`、系统默认目录和 `PATH`。
 
@@ -87,7 +87,7 @@ Winc 的插件不能绘制自己的面板，因此 Logcat 是终端里的全屏�
 
 ## 权限说明
 
-插件申请运行 `sh`（macOS、Linux）与 `powershell`（Windows），用来执行下载并启动 Logcat 的脚本。Logcat 本身会启动：
+插件申请运行 `sh`（macOS、Linux）与 `powershell`（Windows），用来执行下载并启动插件程序的脚本。程序本身会启动：
 
 * `adb`：列出设备、读取日志与进程。选择相应操作时才会清除日志、截图、录屏，或停止、结束、崩溃应用。录屏时会按所选项临时更改设备的“显示点按操作反馈”设置，结束后恢复；录像先存放在设备上，取回后删除。
 * `winc`：打开源码与导出的文件。
