@@ -166,9 +166,43 @@ pub fn fit(text: &str, width: i32) -> String {
     format!("{}…", &text[..end])
 }
 
+/// 按单词换行，每行不超过 `width` 列，放不下的单词从中间断开。
+pub fn wrap(text: &str, width: i32) -> Vec<String> {
+    let mut lines = Vec::new();
+    for line in text.lines() {
+        let mut rest = line;
+        while of(rest) > width.max(1) {
+            let mut used = 0;
+            // 至少放一个字符，否则不会结束。
+            let fits = |&(i, c): &(usize, char)| {
+                used += at(c, used);
+                i == 0 || used <= width
+            };
+            let end = rest.char_indices().take_while(fits).last().map_or(0, |(i, c)| i + c.len_utf8());
+            // 断开处恰好在单词之后时，整段都能放下。
+            let at_word = rest[end..].starts_with(' ');
+            let end = if at_word { end } else { rest[..end].rfind(' ').filter(|space| *space > 0).unwrap_or(end) };
+            lines.push(rest[..end].trim_end().to_owned());
+            rest = rest[end..].trim_start();
+        }
+        if !rest.is_empty() || line.is_empty() {
+            lines.push(rest.to_owned());
+        }
+    }
+    lines
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wraps_words() {
+        assert_eq!(wrap("not enough space\nok", 10), ["not enough", "space", "ok"]);
+        assert_eq!(wrap("a /very/long/path", 8), ["a", "/very/lo", "ng/path"]);
+        assert_eq!(wrap("空间不足", 5), ["空间", "不足"]);
+        assert_eq!(wrap("中文", 1), ["中", "文"]);
+    }
 
     #[test]
     fn measures_and_replaces_control_characters() {

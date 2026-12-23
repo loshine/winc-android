@@ -35,5 +35,5 @@ pub fn run(context: Context) -> Result<String, String> {
     project.refresh();
     let folder = state::default_folder();
     let state = State::new(&folder, &context.root);
-    app::run(context.adb, project, state, folder).map(|()| String::new()).map_err(|e| e.to_string())
+    app::run(context.adb, context.emulator, project, state, folder).map(|()| String::new()).map_err(|e| e.to_string())
 }

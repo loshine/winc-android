@@ -1,4 +1,4 @@
-//! 已连接的设备，供 Winc 的对话框选择。
+//! 可以选择的设备，供 Winc 的对话框使用。
 
 use std::fmt::Write as _;
 use std::time::Duration;
@@ -6,25 +6,36 @@ use std::time::Duration;
 use crate::adb::Adb;
 use crate::context::Context;
 use crate::device::Device;
+use crate::emulator;
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 
-/// 每行一台设备：序列号、制表符与名称。
+/// 每行一台设备：序列号、制表符与名称。选项 `--stopped` 为 `true` 时，随后列出未启动的模拟器，见 [`Device::id`]。
 pub fn print(context: &Context) -> Result<String, String> {
     let adb = context.adb()?;
     let serials = serials(adb)?;
     let mut out = String::new();
+    let mut running = Vec::new();
     // 同时查询，个别设备没有响应时不影响其他设备。
     std::thread::scope(|scope| {
         let queries: Vec<_> = serials.iter().map(|serial| scope.spawn(move || Device::query(adb, serial, TIMEOUT))).collect();
         for (serial, query) in serials.iter().zip(queries) {
             let label = match query.join() {
-                Ok(Ok(device)) => format!("{} · Android {} (API {})", device.name, device.release, device.api),
+                Ok(Ok(device)) => {
+                    let label = format!("{} · Android {} (API {})", device.name, device.release, device.api);
+                    running.extend(device.avd);
+                    label
+                }
                 _ => serial.clone(),
             };
             let _ = writeln!(out, "{serial}\t{label}");
         }
     });
+    if context.option("--stopped") == "true" && context.emulator.is_some() {
+        for device in emulator::avds().into_iter().filter(|avd| !running.contains(&avd.name)).map(Device::of_avd) {
+            let _ = writeln!(out, "{}\t{} · API {}", device.id().unwrap_or_default(), device.name, device.api);
+        }
+    }
     Ok(out)
 }
 

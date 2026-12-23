@@ -10,6 +10,8 @@ The plugin is being built one feature at a time. For now it provides Logcat, scr
 
 Click **Logcat** in the toolbar, choose it from the project context menu, or run **Android: Open Logcat**. It opens in a terminal tab. Open it again to view another log side by side.
 
+The device menu at the top lists connected devices, followed by the emulators you have created. Choose an emulator that is not running to start it. Its log appears as soon as it is connected, and it keeps running after you close Logcat. The device you choose is remembered for each project.
+
 ## Queries
 
 | Query | Meaning |
@@ -63,7 +65,7 @@ Files go to your desktop unless you choose another folder. If you select **Remem
 
 On first use and after updates, the plugin downloads its program for your system (about 1.5 MB) from its [GitHub releases](https://github.com/loshine/winc-android/releases) and checks it against the checksums included in the plugin. If the download fails, the terminal or a notification shows which file to download yourself and where to put it.
 
-It runs on macOS (Apple silicon and Intel), Linux (x86_64 and ARM64) and Windows (x86_64). It needs **adb** (Android SDK Platform-Tools), looked up in the SDK path setting, `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `local.properties`, the default SDK folders, and `PATH`.
+It runs on macOS (Apple silicon and Intel), Linux (x86_64 and ARM64) and Windows (x86_64). It needs **adb** (Android SDK Platform-Tools), looked up in the SDK path setting, `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `local.properties`, the default SDK folders, and `PATH`. Starting emulators also needs the Android Emulator, looked up in the same places.
 
 ## Settings
 
@@ -92,6 +94,7 @@ Winc plugins cannot draw their own panels, so Logcat is a full-screen terminal p
 The plugin asks to run `sh` (macOS, Linux) and `powershell` (Windows). They run the script that downloads and starts the plugin's program. The program itself starts:
 
 * `adb` to list devices and read logs and processes. It clears logs, takes screenshots, records the screen, or stops, kills or crashes an app, only when you choose that action. Recording changes the device's "Show taps" setting to match your choice and restores it afterwards. The recording is stored on the device until it has been copied to your computer.
+* `emulator` from the Android SDK, only when you choose an emulator to start. Its output is saved in the plugin's data folder, so that Logcat can show why it failed to start.
 * `winc` to open source files and exported logs.
 * The system's open command to open links from the log in your browser, and to open screenshots and recordings or show them in their folder.
 * The system's clipboard command to copy screenshots: `osascript` on macOS, `powershell` on Windows, and `wl-copy` or `xclip` on Linux, which you need to install.

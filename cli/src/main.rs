@@ -10,10 +10,13 @@ mod desktop;
 mod device;
 mod device_list;
 mod device_tracker;
+mod emulator;
 mod json;
 mod log;
 mod logcat;
+mod process;
 mod project;
+mod sdk;
 mod ui;
 mod util;
 

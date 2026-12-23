@@ -4,11 +4,14 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use crate::adb::{self, Adb};
+use crate::emulator::Emulator;
 use crate::util::absolute;
 
 pub struct Context {
     /// 找不到时为 `None`。
     pub adb: Option<Adb>,
+    /// 没有安装时为 `None`。
+    pub emulator: Option<Emulator>,
     /// 项目的根目录。
     pub root: PathBuf,
     options: HashMap<String, String>,
@@ -20,7 +23,7 @@ impl Context {
         let options = options(args);
         let root = absolute(Path::new(options.get("--project").map_or("", String::as_str)));
         let sdk = options.get("--sdk").map(String::as_str).filter(|sdk| !sdk.trim().is_empty());
-        Self { adb: Adb::find(sdk, &root), root, options }
+        Self { adb: Adb::find(sdk, &root), emulator: Emulator::find(sdk, &root), root, options }
     }
 
     /// 选项的值，没有设置时为空。

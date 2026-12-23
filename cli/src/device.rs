@@ -1,21 +1,28 @@
-//! 设备栏中的一项：设备，或导入的日志文件。
+//! 设备栏中的一项：设备、未启动的模拟器，或导入的日志文件。
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::adb::{self, Adb};
+use crate::emulator::Avd;
 use crate::util::{file_name, regex};
+
+const AVD_PREFIX: &str = "avd:";
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum Source {
     Serial(String),
+    /// 尚未启动的虚拟设备，名称见 [`Device::avd`]。
+    Avd,
     File(PathBuf),
 }
 
 #[derive(Clone, Debug)]
 pub struct Device {
     pub source: Source,
+    /// 模拟器运行的虚拟设备的名称。
+    pub avd: Option<String>,
     pub name: String,
     pub release: String,
     pub api: String,
@@ -24,12 +31,39 @@ pub struct Device {
 
 impl Device {
     pub fn of_file(file: &Path) -> Self {
-        Self { source: Source::File(file.to_owned()), name: file_name(file), release: String::new(), api: String::new(), online: true }
+        Self {
+            source: Source::File(file.to_owned()),
+            avd: None,
+            name: file_name(file),
+            release: String::new(),
+            api: String::new(),
+            online: true,
+        }
+    }
+
+    /// 尚未启动的虚拟设备。
+    pub fn of_avd(avd: Avd) -> Self {
+        let name = avd_title(&avd.name);
+        Self { source: Source::Avd, avd: Some(avd.name), name, release: String::new(), api: avd.api, online: false }
     }
 
     /// 向已连接的设备查询。
     pub fn query(adb: &Adb, serial: &str, timeout: Duration) -> Result<Self, adb::Error> {
-        adb.run(timeout, &["-s", serial, "shell", "getprop"]).map(|properties| Self::of_properties(serial, &properties))
+        let properties = adb.run(timeout, &["-s", serial, "shell", "getprop"])?;
+        let mut device = Self::of_properties(serial, &properties);
+        // 旧的系统镜像没有写明虚拟设备的名称。
+        if device.is_emulator() && device.avd.is_none() {
+            let reply = adb.run(timeout, &["-s", serial, "emu", "avd", "name"]).unwrap_or_else(|e| {
+                crate::log::warn(format_args!("Failed to query the AVD of {serial}"), e);
+                String::new()
+            });
+            // 回答的第一行是名称，出错时以 KO 开头。
+            if let Some(avd) = reply.lines().map(str::trim).next().filter(|line| !line.is_empty() && !line.starts_with("KO")) {
+                device.name = avd_title(avd);
+                device.avd = Some(avd.to_owned());
+            }
+        }
+        Ok(device)
     }
 
     /// 由 `getprop` 的输出识别设备。
@@ -46,7 +80,7 @@ impl Device {
         let manufacturer = get(&["ro.product.manufacturer"], "");
         let model = get(&["ro.product.model"], serial);
         let name = if !avd.is_empty() {
-            avd.replace('_', " ")
+            avd_title(avd)
         } else if model.starts_with(manufacturer) {
             model.to_owned()
         } else {
@@ -54,6 +88,7 @@ impl Device {
         };
         Self {
             source: Source::Serial(serial.to_owned()),
+            avd: Some(avd).filter(|avd| !avd.is_empty()).map(str::to_owned),
             name,
             release: trim_zeros(get(&["ro.build.version.release"], "")),
             api: trim_zeros(get(&["ro.build.version.sdk_full", "ro.build.version.sdk"], "")),
@@ -61,17 +96,36 @@ impl Device {
         }
     }
 
-    /// 设备的序列号，文件没有。
+    /// 是否是同一台设备。模拟器每次启动后序列号可能不同，因此按虚拟设备区分；
+    /// 同一个虚拟设备可以只读地同时运行多份，它们各算一台。
+    pub fn is_same(&self, other: &Self) -> bool {
+        match (&self.avd, &other.avd) {
+            (Some(a), Some(b)) => a == b && (self.source == other.source || !(self.online && other.online)),
+            _ => self.source == other.source,
+        }
+    }
+
+    /// 用来记住所选设备的文字：虚拟设备为 `avd:名称`，其他设备为序列号，文件没有。
+    pub fn id(&self) -> Option<String> {
+        self.avd.as_ref().map(|avd| format!("{AVD_PREFIX}{avd}")).or_else(|| self.serial().map(str::to_owned))
+    }
+
+    /// `id` 是否指这台设备，也接受模拟器的序列号。
+    pub fn has_id(&self, id: &str) -> bool {
+        self.serial() == Some(id) || self.id().as_deref() == Some(id)
+    }
+
+    /// 设备的序列号，文件与未启动的模拟器没有。
     pub fn serial(&self) -> Option<&str> {
         match &self.source {
             Source::Serial(serial) => Some(serial),
-            Source::File(_) => None,
+            Source::Avd | Source::File(_) => None,
         }
     }
 
     pub fn file(&self) -> Option<&Path> {
         match &self.source {
-            Source::Serial(_) => None,
+            Source::Serial(_) | Source::Avd => None,
             Source::File(file) => Some(file),
         }
     }
@@ -81,7 +135,7 @@ impl Device {
     }
 
     pub fn is_emulator(&self) -> bool {
-        self.serial().is_some_and(|serial| serial.starts_with("emulator-"))
+        self.avd.is_some() || self.serial().is_some_and(|serial| serial.starts_with("emulator-"))
     }
 
     pub fn sdk(&self) -> i32 {
@@ -98,12 +152,21 @@ impl Device {
     }
 
     pub fn version(&self) -> String {
-        if self.is_file() { String::new() } else { format!(" Android {}, API {}", self.release, self.api) }
+        match (self.release.is_empty(), self.api.is_empty()) {
+            _ if self.is_file() => String::new(),
+            (true, true) => String::new(),
+            (true, false) => format!(" API {}", self.api),
+            _ => format!(" Android {}, API {}", self.release, self.api),
+        }
     }
 
     pub fn offline_mark(&self) -> &'static str {
         if self.online { "" } else { " [OFFLINE]" }
     }
+}
+
+fn avd_title(avd: &str) -> String {
+    avd.replace('_', " ")
 }
 
 fn trim_zeros(version: &str) -> String {
@@ -112,4 +175,27 @@ fn trim_zeros(version: &str) -> String {
         version = shorter;
     }
     version.to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recognizes_emulators_after_restart() {
+        let avd = |name: &str| Device::of_avd(Avd { name: name.to_owned(), api: String::from("36") });
+        let running = |serial: &str| Device::of_properties(serial, "[ro.boot.qemu.avd_name]: [Pixel_9]\n[ro.build.version.sdk]: [36]");
+        let stopped = Device { online: false, ..running("emulator-5554") };
+        assert_eq!((avd("Pixel_9").title(), avd("Pixel_9").version()), (String::from("Pixel 9"), String::from(" API 36")));
+        assert!(avd("Pixel_9").is_same(&running("emulator-5556")));
+        assert!(stopped.is_same(&running("emulator-5556")));
+        // 只读地运行了两份。
+        assert!(!running("emulator-5554").is_same(&running("emulator-5556")));
+        // 端口相同，但换了虚拟设备。
+        let other = Device { source: Source::Serial(String::from("emulator-5554")), ..avd("Other") };
+        assert!(!stopped.is_same(&other));
+        assert_eq!(running("emulator-5554").id().as_deref(), Some("avd:Pixel_9"));
+        assert!(running("emulator-5554").has_id("emulator-5554") && avd("Pixel_9").has_id("avd:Pixel_9"));
+        assert!(!avd("Pixel_9").has_id("Pixel_9"));
+    }
 }

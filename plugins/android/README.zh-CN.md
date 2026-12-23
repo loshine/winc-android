@@ -8,6 +8,8 @@
 
 点击工具栏的 **Logcat** 按钮、在项目右键菜单中选择，或运行命令「Android：打开 Logcat」。Logcat 会在一个终端标签中打开；需要同时查看多份日志时，再打开一次即可。
 
+顶部的设备菜单先列出已连接的设备，再列出已创建的模拟器。选择未运行的模拟器会启动它，连接后自动显示日志；关闭 Logcat 后模拟器继续运行。所选的设备按项目记住。
+
 ## 过滤
 
 | 写法 | 含义 |
@@ -61,7 +63,7 @@
 
 首次使用和更新后，插件会从 [GitHub 发布页](https://github.com/loshine/winc-android/releases)下载适合本机的程序（约 1.5 MB），并用插件自带的校验值核对。下载失败时，终端或通知会显示需要自行下载的文件和存放位置。
 
-支持 macOS（Apple 芯片与 Intel）、Linux（x86_64 与 ARM64）和 Windows（x86_64）。需要本机已有 **adb**（Android SDK Platform-Tools）：依次查找插件设置中的 SDK 路径、`ANDROID_HOME`、`ANDROID_SDK_ROOT`、`local.properties`、系统默认目录和 `PATH`。
+支持 macOS（Apple 芯片与 Intel）、Linux（x86_64 与 ARM64）和 Windows（x86_64）。需要本机已有 **adb**（Android SDK Platform-Tools）：依次查找插件设置中的 SDK 路径、`ANDROID_HOME`、`ANDROID_SDK_ROOT`、`local.properties`、系统默认目录和 `PATH`。启动模拟器还需要 Android Emulator，查找位置相同。
 
 ## 设置
 
@@ -90,6 +92,7 @@ Winc 的插件不能绘制自己的面板，因此 Logcat 是终端里的全屏�
 插件申请运行 `sh`（macOS、Linux）与 `powershell`（Windows），用来执行下载并启动插件程序的脚本。程序本身会启动：
 
 * `adb`：列出设备、读取日志与进程。选择相应操作时才会清除日志、截图、录屏，或停止、结束、崩溃应用。录屏时会按所选项临时更改设备的“显示点按操作反馈”设置，结束后恢复；录像先存放在设备上，取回后删除。
+* Android SDK 中的 `emulator`：只在选择启动模拟器时运行。输出保存在插件的数据目录中，用来说明启动失败的原因。
 * `winc`：打开源码与导出的文件。
 * 系统的打开命令：在浏览器中打开日志里的网址，打开或在文件夹中显示截图与录像。
 * 系统的剪贴板命令：复制截图。macOS 为 `osascript`，Windows 为 `powershell`，Linux 为 `wl-copy` 或 `xclip`，需要自行安装。

@@ -5,7 +5,7 @@ mod draw;
 mod input;
 mod menus;
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
@@ -15,8 +15,9 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
 use crate::adb::{self, Adb};
-use crate::device::Device;
+use crate::device::{Device, Source};
 use crate::device_tracker::{Change, DeviceTracker};
+use crate::emulator::{self, Emulator};
 use crate::logcat::completion::Recent;
 use crate::logcat::dialogs;
 use crate::logcat::filter::Filter;
@@ -111,6 +112,7 @@ struct Find {
 
 pub struct App {
     adb: Option<Adb>,
+    emulator: Option<Emulator>,
     project: Arc<Project>,
     state: State,
     state_folder: PathBuf,
@@ -139,6 +141,8 @@ pub struct App {
 
     devices: Vec<Device>,
     selected: Option<Device>,
+    /// 正在启动的虚拟设备的名称。
+    starting: BTreeSet<String>,
     session: Option<Session>,
     /// 正在读取的设备。暂停后仍保留，设备断开或选择文件后为 `None`。
     connected: Option<Device>,
@@ -167,17 +171,24 @@ pub struct App {
 }
 
 /// 打开窗口，直到用户退出。
-pub fn run(adb: Option<Adb>, project: Project, state: State, state_folder: PathBuf) -> io::Result<()> {
+pub fn run(adb: Option<Adb>, emulator: Option<Emulator>, project: Project, state: State, state_folder: PathBuf) -> io::Result<()> {
     let (sender, receiver) = mpsc::channel();
     let poster = Poster(sender);
     let on_event = poster.clone();
     let terminal = Terminal::enter(move |event| on_event.post(move |app| app.handle(event)))?;
-    App::new(adb, Arc::new(project), state, state_folder, terminal, poster).run(&receiver);
+    App::new((adb, emulator), Arc::new(project), state, state_folder, terminal, poster).run(&receiver);
     Ok(())
 }
 
 impl App {
-    fn new(adb: Option<Adb>, project: Arc<Project>, state: State, state_folder: PathBuf, terminal: Terminal, poster: Poster) -> Self {
+    fn new(
+        (adb, emulator): (Option<Adb>, Option<Emulator>),
+        project: Arc<Project>,
+        state: State,
+        state_folder: PathBuf,
+        terminal: Terminal,
+        poster: Poster,
+    ) -> Self {
         let mut initial = match &state.filter {
             Some(filter) => filter.clone(),
             None if state.last_filter_is_default => state.last_filter.clone(),
@@ -194,6 +205,7 @@ impl App {
         find.field.placeholder = "Search";
         Self {
             adb,
+            emulator,
             view: LogView::new(project.clone()),
             project,
             state,
@@ -217,6 +229,7 @@ impl App {
             processes: Recent::default(),
             devices: Vec::new(),
             selected: None,
+            starting: BTreeSet::new(),
             session: None,
             connected: None,
             paused: false,
@@ -405,11 +418,14 @@ impl App {
     // ---- 设备 ----
 
     fn is_selected(&self, device: &Device) -> bool {
-        self.selected.as_ref().is_some_and(|selected| selected.source == device.source)
+        self.selected.as_ref().is_some_and(|selected| selected.is_same(device))
     }
 
     fn online(&mut self, device: Device) {
-        match self.devices.iter_mut().find(|other| other.source == device.source) {
+        if let Some(avd) = &device.avd {
+            self.starting.remove(avd);
+        }
+        match self.devices.iter_mut().find(|other| other.is_same(&device)) {
             Some(known) => *known = device.clone(),
             None => self.devices.push(device.clone()),
         }
@@ -417,7 +433,7 @@ impl App {
             self.select(device);
         } else if self.selected.is_none() {
             // 优先等待上次使用的设备。
-            if self.state.device.is_none() || self.state.device.as_deref() == device.serial() {
+            if self.state.device.as_deref().is_none_or(|id| device.has_id(id)) {
                 self.select(device);
             } else {
                 self.later(FALLBACK, Self::select_first);
@@ -434,7 +450,7 @@ impl App {
     }
 
     fn offline(&mut self, serial: &str) {
-        let Some(device) = self.devices.iter_mut().find(|device| device.serial() == Some(serial)) else { return };
+        let Some(device) = self.devices.iter_mut().find(|device| device.online && device.serial() == Some(serial)) else { return };
         device.online = false;
         let device = device.clone();
         if self.is_selected(&device) {
@@ -458,7 +474,7 @@ impl App {
             self.load_file(device, true);
             return;
         }
-        self.state.device = device.serial().map(str::to_owned);
+        self.state.device = device.id();
         self.state.save_project();
         if device.online {
             self.start(device);
@@ -475,8 +491,52 @@ impl App {
         self.connected = Some(device);
     }
 
+    /// 未启动的模拟器：已创建而不在设备列表中的，不含已断开的。
+    fn stopped_emulators(&self) -> Vec<Device> {
+        if self.adb.is_none() || self.emulator.is_none() {
+            return Vec::new();
+        }
+        let avds = emulator::avds().into_iter().map(Device::of_avd);
+        avds.filter(|device| !self.devices.iter().any(|other| other.avd == device.avd)).collect()
+    }
+
+    fn is_starting(&self, device: &Device) -> bool {
+        !device.online && device.avd.as_ref().is_some_and(|avd| self.starting.contains(avd))
+    }
+
+    /// 选中未运行的模拟器并启动它，连接后自动开始读取。
+    fn start_emulator(&mut self, device: Device) {
+        let (Some(emulator), Some(avd)) = (self.emulator.clone(), device.avd.clone()) else { return };
+        if !self.devices.iter().any(|other| other.is_same(&device)) {
+            self.devices.push(device.clone());
+        }
+        self.select(device.clone());
+        if !self.starting.insert(avd.clone()) {
+            return;
+        }
+        let log = self.state_folder.join("emulator").join(format!("{avd}.log"));
+        let (poster, started) = (self.poster.clone(), device.clone());
+        let on_exit = move |reason| poster.post(move |app| app.emulator_exited(&started, reason));
+        if let Err(e) = emulator.start(&avd, log, on_exit) {
+            self.emulator_exited(&device, Some(e.to_string()));
+        }
+    }
+
+    /// 连接之后的退出由设备的断开体现，这里只处理没有启动成功的。
+    fn emulator_exited(&mut self, device: &Device, reason: Option<String>) {
+        if !device.avd.as_ref().is_some_and(|avd| self.starting.remove(avd)) {
+            return;
+        }
+        if device.source == Source::Avd {
+            self.remove_device(device);
+        }
+        if let Some(reason) = reason {
+            self.notify(format!("Failed to start {} - {reason}", device.name), true, Vec::new());
+        }
+    }
+
     fn remove_device(&mut self, device: &Device) {
-        self.devices.retain(|other| other.source != device.source);
+        self.devices.retain(|other| !other.is_same(device));
         if self.is_selected(device) {
             self.session = None;
             self.selected = None;
@@ -488,7 +548,7 @@ impl App {
 
     fn open_file(&mut self, file: &Path) {
         let device = Device::of_file(file);
-        if !self.devices.iter().any(|other| other.source == device.source) {
+        if !self.devices.iter().any(|other| other.is_same(&device)) {
             self.devices.push(device.clone());
         }
         self.select(device);
@@ -672,8 +732,8 @@ fn visible<'a>(filter: &mut Option<Filter>, state: &State, messages: impl IntoIt
 
 /// 用户选择忽略的标签与应用。
 struct Ignored<'a> {
-    tags: &'a std::collections::BTreeSet<String>,
-    apps: &'a std::collections::BTreeSet<String>,
+    tags: &'a BTreeSet<String>,
+    apps: &'a BTreeSet<String>,
 }
 
 impl<'a> Ignored<'a> {

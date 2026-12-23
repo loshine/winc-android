@@ -4,6 +4,7 @@ use std::rc::Rc;
 
 use super::{App, Command, Focus, Hot, MINE, Notification, refresh_project};
 use crate::adb;
+use crate::device::Device;
 use crate::logcat::filter_lexer;
 use crate::logcat::filter_parser;
 use crate::logcat::popups::{Item, Menu};
@@ -126,7 +127,7 @@ impl App {
         let button = if roomy { button.min(height - INNER_BUTTON_MARGIN) } else { height };
         let text_width = self.selected.as_ref().map_or_else(
             || width::of(NO_DEVICES),
-            |device| width::of(&device.title()) + width::of(&device.version()) + width::of(device.offline_mark()),
+            |device| width::of(&device.title()) + width::of(&device.version()) + width::of(self.mark(device)),
         );
         let combo = if wide { (text_width + 5).min(62.min(columns * 45 / 100)) } else { columns - 1 };
         // 终端本身已有内边距，左侧不再留空。
@@ -148,6 +149,11 @@ impl App {
         self.screen.panel(x.into(), f64::from(y) + (1.0 - height) / 2.0, width.into(), height, style)
     }
 
+    /// 设备名称后的状态。
+    pub(super) fn mark(&self, device: &Device) -> &'static str {
+        if self.is_starting(device) { " [STARTING]" } else { device.offline_mark() }
+    }
+
     fn draw_combo(&mut self, theme: &Theme, (x, y, width): (i32, i32, i32), height: f64) {
         self.hot((x, y, width, 1), move |app| app.show_devices(x, y + 1, width));
         let style = if self.is_open(Icon::Chevron) {
@@ -158,6 +164,7 @@ impl App {
             theme.control
         };
         let back = self.draw_control((x, y, width), height, style);
+        let mark = self.selected.as_ref().map_or("", |device| self.mark(device));
         let screen = &mut self.screen;
         let right = x + width - 3;
         screen.icon(right.into(), y.into(), 3.0, 1.0, Icon::Chevron, theme.icon, back);
@@ -165,7 +172,7 @@ impl App {
         if let Some(device) = &self.selected {
             let end = screen.put(x + 1, y, &device.title(), theme::DEFAULT, back);
             let end = screen.put(end, y, &device.version(), theme.muted, back);
-            screen.put_styled(end, y, device.offline_mark(), theme.muted, back, screen::BOLD);
+            screen.put_styled(end, y, mark, theme.muted, back, screen::BOLD);
         } else {
             screen.put(x + 1, y, NO_DEVICES, theme.error, back);
         }
@@ -378,10 +385,12 @@ impl App {
     }
 
     fn draw_notification(&mut self, theme: &Theme, notification: &Notification) {
-        let lines: Vec<&str> = notification.text.lines().collect();
+        // 左右各留一列，边框与内边距占四列。
+        let room = self.screen.width - 2;
+        let lines = width::wrap(&notification.text, room - 4);
         let links: i32 = notification.links.iter().map(|(label, _)| width::of(label) + 3).sum();
         let longest = lines.iter().map(|line| width::of(line)).max().unwrap_or(0);
-        let width = self.screen.width.min(links.max(longest) + 6);
+        let width = room.min(links.max(longest) + 6);
         let height = lines.len() as i32 + i32::from(links > 0) + 2;
         let left = self.screen.width - width - 1;
         let top = self.screen.height - height - 1;

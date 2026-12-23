@@ -16,6 +16,9 @@ use crate::logcat::stack_traces;
 use crate::ui::icon::Icon;
 use crate::util::regex;
 
+/// 设备菜单中未运行的模拟器右侧的文字，选择后启动它。
+const START: &str = "Start";
+
 impl App {
     pub(super) fn show_devices(&mut self, x: i32, y: i32, width: i32) {
         let mut items = Vec::new();
@@ -26,13 +29,19 @@ impl App {
                 _ => device.title(),
             };
             let chosen = device.clone();
+            let can_start = !device.online && self.emulator.is_some() && device.avd.is_some() && !self.is_starting(device);
             let mut item = Item::new(title, move |app| {
-                if !app.is_selected(&chosen) {
+                if can_start {
+                    app.start_emulator(chosen);
+                } else if !app.is_selected(&chosen) {
                     app.select(chosen);
                 }
             });
-            item.suffix = format!("{}{}", device.version(), device.offline_mark());
-            if device.is_file() || !device.online {
+            item.suffix = format!("{}{}", device.version(), self.mark(device));
+            if can_start {
+                item.detail = String::from(START);
+            }
+            if (device.is_file() || !device.online) && !self.is_starting(device) {
                 let device = device.clone();
                 item.on_delete = Some(Box::new(move |app| app.remove_device(&device)));
             }
@@ -40,6 +49,16 @@ impl App {
         }
         if items.is_empty() {
             items.push(Item::note("No connected devices"));
+        }
+        let stopped = self.stopped_emulators();
+        if !stopped.is_empty() {
+            items.push(Item::separator());
+        }
+        for device in stopped {
+            let (title, version) = (device.title(), device.version());
+            let mut item = Item::new(title, move |app| app.start_emulator(device)).detail(START);
+            item.suffix = version;
+            items.push(item);
         }
         let mut menu = Menu::new(x, y, items);
         menu.min_width = width;

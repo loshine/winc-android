@@ -6,7 +6,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use crate::adb::{find_program, path_folders};
+use crate::adb::find_program;
+use crate::sdk::path_folders;
 use crate::util::{config_home, env, home, regex, spawn};
 
 /// 在 Winc 中打开文件，`line` 为 0 时不指定行。

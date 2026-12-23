@@ -1,7 +1,6 @@
 //! 查找并运行 adb。
 
 use std::fmt;
-use std::fs;
 use std::io::{self, PipeReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
@@ -9,7 +8,8 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use crate::util::{env, home, regex, spawn};
+use crate::sdk;
+use crate::util::spawn;
 
 /// 找不到 adb 时给用户的说明。
 pub const NOT_FOUND: &str = "adb was not found. Set the Android SDK location in the plugin settings.";
@@ -96,19 +96,8 @@ pub fn stop_all() {
 impl Adb {
     /// 依次在设置、环境变量、`local.properties`、默认目录和 `PATH` 中查找。
     pub fn find(sdk: Option<&str>, project: &Path) -> Option<Self> {
-        let home = home();
-        let sdk = sdk.map(|sdk| sdk.strip_prefix("~/").map_or_else(|| PathBuf::from(sdk), |rest| home.join(rest)));
-        let roots = [
-            sdk,
-            env("ANDROID_HOME").map(PathBuf::from),
-            env("ANDROID_SDK_ROOT").map(PathBuf::from),
-            sdk_dir(&project.join("local.properties")).map(PathBuf::from),
-            Some(home.join("Library/Android/sdk")),
-            Some(home.join("Android/Sdk")),
-            env("LOCALAPPDATA").map(|folder| Path::new(&folder).join("Android/Sdk")),
-        ];
-        let folders = roots.into_iter().flatten().filter(|root| !root.as_os_str().is_empty()).map(|root| root.join("platform-tools"));
-        find_program("adb", folders.chain(path_folders())).map(|program| Self { program })
+        let folders = sdk::folders(sdk, project).into_iter().map(|root| root.join("platform-tools"));
+        find_program("adb", folders.chain(sdk::path_folders())).map(|program| Self { program })
     }
 
     /// 启动一个持续运行的 adb 命令，标准错误并入标准输出。
@@ -158,13 +147,6 @@ impl Adb {
     }
 }
 
-/// `PATH` 中的目录。
-pub fn path_folders() -> Vec<PathBuf> {
-    std::env::var_os("PATH")
-        .map(|path| std::env::split_paths(&path).filter(|folder| !folder.as_os_str().is_empty()).collect())
-        .unwrap_or_default()
-}
-
 /// 在各目录中查找可执行文件。
 pub fn find_program(name: &str, folders: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
     let name = format!("{name}{}", std::env::consts::EXE_SUFFIX);
@@ -174,17 +156,10 @@ pub fn find_program(name: &str, folders: impl IntoIterator<Item = PathBuf>) -> O
 #[cfg(unix)]
 fn is_executable(file: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
-    fs::metadata(file).is_ok_and(|data| data.is_file() && data.permissions().mode() & 0o111 != 0)
+    std::fs::metadata(file).is_ok_and(|data| data.is_file() && data.permissions().mode() & 0o111 != 0)
 }
 
 #[cfg(not(unix))]
 fn is_executable(file: &Path) -> bool {
     file.is_file()
-}
-
-/// `local.properties` 中的 `sdk.dir`，其中的冒号与反斜杠是转义过的。
-fn sdk_dir(file: &Path) -> Option<String> {
-    let text = fs::read_to_string(file).ok()?;
-    let value = regex!(r"(?m)^[ \t\f]*sdk\.dir[ \t\f]*[=:][ \t\f]*(.+?)\r?$").captures_iter(&text).last()?;
-    Some(regex!(r"\\(.)").replace_all(&value[1], "$1").into_owned())
 }
