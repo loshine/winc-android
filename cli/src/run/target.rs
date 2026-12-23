@@ -36,6 +36,27 @@ pub struct ReadyDevice {
     pub abis: Vec<String>,
 }
 
+/// 已连接的设备，不启动模拟器。`id` 见 [`Device::id`]。
+pub fn connected(adb: &Adb, id: &str) -> Result<ReadyDevice, String> {
+    let serial = match id.strip_prefix(AVD_PREFIX) {
+        Some(avd) => running(adb, avd).ok_or_else(|| format!("{} is not running.", avd_title(avd)))?,
+        None => serials(adb)?.into_iter().find(|serial| serial == id).ok_or_else(|| format!("{id} is not connected."))?,
+    };
+    ReadyDevice::query(adb, serial)
+}
+
+impl ReadyDevice {
+    fn query(adb: &Adb, serial: String) -> Result<Self, String> {
+        let failed = |e: crate::adb::Error| format!("{serial} is not available - {e}");
+        let device = Device::query(adb, &serial, TIMEOUT).map_err(failed)?;
+        // 较旧的系统只有后一个属性。
+        let abis =
+            adb.run(TIMEOUT, &["-s", &serial, "shell", "getprop ro.product.cpu.abilist; getprop ro.product.cpu.abi"]).map_err(failed)?;
+        let abis = abis.split([',', '\n', '\r']).map(str::trim).filter(|abi| !abi.is_empty()).map(str::to_owned).collect();
+        Ok(Self { id: device.id().unwrap_or_default(), name: device.name.clone(), sdk: device.sdk(), abis, serial })
+    }
+}
+
 impl Target {
     /// `id` 见 [`Device::id`]，为空时自动决定。未启动的模拟器在这里开始启动，不等待。
     pub fn prepare(context: &Context, adb: &Adb, id: &str) -> Result<Self, String> {
@@ -107,13 +128,7 @@ impl Target {
             }
             std::thread::sleep(INTERVAL);
         }
-        let failed = |e: crate::adb::Error| format!("{serial} is not available - {e}");
-        let device = Device::query(adb, &serial, TIMEOUT).map_err(failed)?;
-        // 较旧的系统只有后一个属性。
-        let abis =
-            adb.run(TIMEOUT, &["-s", &serial, "shell", "getprop ro.product.cpu.abilist; getprop ro.product.cpu.abi"]).map_err(failed)?;
-        let abis = abis.split([',', '\n', '\r']).map(str::trim).filter(|abi| !abi.is_empty()).map(str::to_owned).collect();
-        Ok(ReadyDevice { id: device.id().unwrap_or_default(), name: device.name.clone(), sdk: device.sdk(), abis, serial })
+        ReadyDevice::query(adb, serial)
     }
 
     /// 启动的模拟器是否仍在运行。

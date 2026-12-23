@@ -1,17 +1,18 @@
 //! 构建、安装并启动应用。在终端中运行，直接显示进度。
 
 mod apk;
+pub mod control;
 mod installer;
+mod saved;
 mod target;
 
 use std::io::{IsTerminal, Write};
 
 use crate::context::Context;
 use crate::gradle::{self, Gradle, Variant};
-use crate::json::{self, Value};
 use crate::logcat::{self, Launched};
-use crate::util::{data_folder, write_atomically};
 
+use saved::Saved;
 use target::Target;
 
 /// 提示用户选择设备或变体的说明，名称与工具栏按钮一致。
@@ -24,11 +25,12 @@ pub fn run(context: &Context) -> Result<String, String> {
     let adb = context.adb()?;
     let gradle = gradle::find(context)?;
     let selection = if context.option("--select") == "true" {
-        let selection = Selection { device: context.option("--device").to_owned(), variant: context.option("--variant").to_owned() };
-        selection.save(&gradle);
-        selection
+        Saved::update(&gradle, |saved| {
+            context.option("--device").clone_into(&mut saved.device);
+            context.option("--variant").clone_into(&mut saved.variant);
+        })
     } else {
-        Selection::load(&gradle)
+        Saved::load(&gradle)
     };
 
     // 先确定设备，避免构建之后才发现没有连接。模拟器在构建的同时启动。
@@ -39,7 +41,16 @@ pub fn run(context: &Context) -> Result<String, String> {
     let device = target.wait(adb)?;
     let app = apk::read(&folder, &device.abis)?;
     installer::install(adb, &device, &app)?;
-    if !installer::launch(adb, &device, &app.application_id)? || context.option("--logcat") != "true" {
+    let launched = Launched { application_id: app.application_id, device: device.id.clone() };
+    Saved::update(&gradle, |saved| saved.last = Some(launched.clone()));
+    let started =
+        installer::launch(adb, &device, &launched.application_id).map_err(|e| format!("The app was installed but not started. {e}"))?;
+    let Some(started) = started else {
+        say("The app was installed. It has no launcher activity to start.");
+        return Ok(String::new());
+    };
+    say(&format!("Started {started}"));
+    if context.option("--logcat") != "true" {
         return Ok(String::new());
     }
     if logcat::is_opened(context, &device.id) {
@@ -48,7 +59,7 @@ pub fn run(context: &Context) -> Result<String, String> {
     }
     // 不在终端中时不能显示。
     if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
-        logcat::open(context, Some(Launched { application_id: app.application_id, device: device.id }))?;
+        logcat::open(context, Some(launched))?;
     }
     Ok(String::new())
 }
@@ -78,31 +89,6 @@ fn pick(variants: &[Variant], selected: &str) -> Result<String, String> {
     let mut defaults = variants.iter().filter(|variant| variant.default);
     let app = defaults.clone().find(|variant| variant.module == ":app").or_else(|| defaults.next());
     app.map(Variant::id).ok_or_else(|| gradle::NO_MODULES.to_owned())
-}
-
-/// 在这个项目中最近一次选择的设备与变体，没有时为空。
-struct Selection {
-    device: String,
-    variant: String,
-}
-
-impl Selection {
-    fn file(gradle: &Gradle) -> std::path::PathBuf {
-        data_folder().join("run").join(format!("{}.json", gradle.key))
-    }
-
-    fn load(gradle: &Gradle) -> Self {
-        let saved = std::fs::read_to_string(Self::file(gradle)).ok().and_then(|text| json::parse(&text).ok()).unwrap_or(Value::Null);
-        let text = |key| saved.get(key).as_str().unwrap_or_default().to_owned();
-        Self { device: text("device"), variant: text("variant") }
-    }
-
-    fn save(&self, gradle: &Gradle) {
-        let value = Value::object([("device", (&self.device).into()), ("variant", (&self.variant).into())]);
-        if let Err(e) = write_atomically(&Self::file(gradle), &value.to_string()) {
-            crate::log::warn("Failed to save the selected device and variant", e);
-        }
-    }
 }
 
 /// 显示进行到哪一步。终端已关闭时写不出去，没有别的事可做。

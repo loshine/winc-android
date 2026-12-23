@@ -428,6 +428,164 @@
         "in": "terminal"
       },
       {
+        "id": "stop",
+        "title": "%command.stop%",
+        "shell": false,
+        "command": {
+          "default": "sh",
+          "windows": "powershell"
+        },
+        "args": {
+          "default": [
+            "${plugin:dir}/launcher/launch.sh",
+            "${plugin:dir}/launcher/checksums.txt",
+            "stop",
+            "--project",
+            "${project:root}",
+            "--sdk",
+            "${setting:sdkPath}"
+          ],
+          "windows": [
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            "${plugin:dir}/launcher/launch.ps1",
+            "${plugin:dir}/launcher/checksums.txt",
+            "stop",
+            "--project",
+            "${project:root}",
+            "--sdk",
+            "${setting:sdkPath}"
+          ]
+        },
+        "cwd": "${project:root}",
+        "in": "background",
+        "output": {
+          "to": "notify",
+          "title": false
+        }
+      },
+      {
+        "id": "restart",
+        "title": "%command.restart%",
+        "shell": false,
+        "command": {
+          "default": "sh",
+          "windows": "powershell"
+        },
+        "args": {
+          "default": [
+            "${plugin:dir}/launcher/launch.sh",
+            "${plugin:dir}/launcher/checksums.txt",
+            "restart",
+            "--project",
+            "${project:root}",
+            "--sdk",
+            "${setting:sdkPath}"
+          ],
+          "windows": [
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            "${plugin:dir}/launcher/launch.ps1",
+            "${plugin:dir}/launcher/checksums.txt",
+            "restart",
+            "--project",
+            "${project:root}",
+            "--sdk",
+            "${setting:sdkPath}"
+          ]
+        },
+        "cwd": "${project:root}",
+        "in": "background",
+        "output": {
+          "to": "notify",
+          "title": false
+        }
+      },
+      {
+        "id": "clear-data",
+        "title": "%command.clear-data%",
+        "shell": false,
+        "command": {
+          "default": "sh",
+          "windows": "powershell"
+        },
+        "args": {
+          "default": [
+            "${plugin:dir}/launcher/launch.sh",
+            "${plugin:dir}/launcher/checksums.txt",
+            "clear-data",
+            "--project",
+            "${project:root}",
+            "--sdk",
+            "${setting:sdkPath}"
+          ],
+          "windows": [
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            "${plugin:dir}/launcher/launch.ps1",
+            "${plugin:dir}/launcher/checksums.txt",
+            "clear-data",
+            "--project",
+            "${project:root}",
+            "--sdk",
+            "${setting:sdkPath}"
+          ]
+        },
+        "cwd": "${project:root}",
+        "in": "background",
+        "output": {
+          "to": "notify",
+          "title": false
+        },
+        "confirm": "%confirm.clear-data%"
+      },
+      {
+        "id": "uninstall",
+        "title": "%command.uninstall%",
+        "shell": false,
+        "command": {
+          "default": "sh",
+          "windows": "powershell"
+        },
+        "args": {
+          "default": [
+            "${plugin:dir}/launcher/launch.sh",
+            "${plugin:dir}/launcher/checksums.txt",
+            "uninstall",
+            "--project",
+            "${project:root}",
+            "--sdk",
+            "${setting:sdkPath}"
+          ],
+          "windows": [
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            "${plugin:dir}/launcher/launch.ps1",
+            "${plugin:dir}/launcher/checksums.txt",
+            "uninstall",
+            "--project",
+            "${project:root}",
+            "--sdk",
+            "${setting:sdkPath}"
+          ]
+        },
+        "cwd": "${project:root}",
+        "in": "background",
+        "output": {
+          "to": "notify",
+          "title": false
+        },
+        "confirm": "%confirm.uninstall%"
+      },
+      {
         "id": "logcat",
         "title": "%command.logcat%",
         "shell": false,
@@ -654,6 +812,19 @@
         }
       },
       {
+        "command": "loshine.android.stop",
+        "where": "toolbar",
+        "title": "%button.stop%",
+        "icon": "winc:stop",
+        "when": {
+          "projectFiles": [
+            "*/src/main/AndroidManifest.xml",
+            "src/main/AndroidManifest.xml",
+            "local.properties"
+          ]
+        }
+      },
+      {
         "command": "loshine.android.recording",
         "where": "toolbar",
         "title": "%button.recording%",
@@ -694,6 +865,48 @@
       }
     ],
     "menus": [
+      {
+        "command": "loshine.android.restart",
+        "where": [
+          "project"
+        ],
+        "icon": "winc:restart",
+        "when": {
+          "projectFiles": [
+            "*/src/main/AndroidManifest.xml",
+            "src/main/AndroidManifest.xml",
+            "local.properties"
+          ]
+        }
+      },
+      {
+        "command": "loshine.android.clear-data",
+        "where": [
+          "project"
+        ],
+        "icon": "winc:clean",
+        "when": {
+          "projectFiles": [
+            "*/src/main/AndroidManifest.xml",
+            "src/main/AndroidManifest.xml",
+            "local.properties"
+          ]
+        }
+      },
+      {
+        "command": "loshine.android.uninstall",
+        "where": [
+          "project"
+        ],
+        "icon": "winc:delete",
+        "when": {
+          "projectFiles": [
+            "*/src/main/AndroidManifest.xml",
+            "src/main/AndroidManifest.xml",
+            "local.properties"
+          ]
+        }
+      },
       {
         "command": "loshine.android.logcat",
         "where": [

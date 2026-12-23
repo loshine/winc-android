@@ -18,6 +18,8 @@ Once the app has started, Logcat opens in the same tab with `package:mine`, incl
 
 App data is kept. If the installed app has a different signature or a newer version, you are asked before it is uninstalled. Dynamic feature modules are not installed yet.
 
+**Stop App** in the toolbar stops the app you last ran from Winc, on the device it ran on. **Android: Restart App**, **Android: Clear App Data** and **Android: Uninstall App** are in the project context menu and the command palette, and also apply to that app and device only. Restarting does not build or install again. You are asked before data is cleared or the app is uninstalled.
+
 ## Opening Logcat
 
 Click **Logcat** in the toolbar, choose it from the project context menu, or run **Android: Open Logcat**. It opens in a terminal tab. Open it again to view another log side by side.
@@ -109,7 +111,7 @@ Winc plugins cannot draw their own panels, so Logcat is a full-screen terminal p
 
 The plugin asks to run `sh` (macOS, Linux) and `powershell` (Windows). They run the script that downloads and starts the plugin's program. The program itself starts:
 
-* `adb` to list devices and read logs and processes. It clears logs, takes screenshots, records the screen, or stops, kills or crashes an app, only when you choose that action. Recording changes the device's "Show taps" setting to match your choice and restores it afterwards. The recording is stored on the device until it has been copied to your computer.
+* `adb` to list devices and read logs and processes. It clears logs, takes screenshots, records the screen, or installs, starts, stops, kills, crashes, clears or uninstalls an app, only when you choose that action. Recording changes the device's "Show taps" setting to match your choice and restores it afterwards. The recording is stored on the device until it has been copied to your computer.
 * `emulator` from the Android SDK, only when you choose an emulator to start. Its output is saved in the plugin's data folder, to show why it failed to start.
 * The project's `gradlew`, or `gradle` if there is none, only when you run an app or sync the project. Like in Android Studio, this runs the build scripts of the project. If no Java is found, the one in Android Studio is used.
 * `winc` to open source files and exported logs.

@@ -42,23 +42,14 @@ pub fn install(adb: &Adb, device: &ReadyDevice, apk: &Apk) -> Result<(), String>
     install().map(drop).map_err(|output| format!("The app was not installed. {}", Failure::of(&output).explain()))
 }
 
-/// 启动应用的主界面，返回是否已启动。没有主界面时只说明，不算失败。
-pub fn launch(adb: &Adb, device: &ReadyDevice, id: &str) -> Result<bool, String> {
-    let shell = |command: &str| {
-        let output = adb.run(TIMEOUT, &["-s", &device.serial, "shell", command]);
-        output.map_err(|e| format!("The app was installed but not started - {e}"))
-    };
+/// 启动应用的主界面，返回启动的界面或包名。没有主界面时返回 `None`。
+pub fn launch(adb: &Adb, device: &ReadyDevice, id: &str) -> Result<Option<String>, String> {
+    let shell = |command: &str| adb.run(TIMEOUT, &["-s", &device.serial, "shell", command]).map_err(|e| e.to_string());
     if device.sdk < NOUGAT {
         // 这些版本不能查询界面，由 monkey 查找并启动。
         return match shell(&format!("monkey -p {id} -c android.intent.category.LAUNCHER 1")) {
-            Ok(_) => {
-                say(&format!("Started {id}"));
-                Ok(true)
-            }
-            Err(e) if e.contains("No activities found") => {
-                say(NO_ACTIVITY);
-                Ok(false)
-            }
+            Ok(_) => Ok(Some(id.to_owned())),
+            Err(e) if e.contains("No activities found") => Ok(None),
             Err(e) => Err(e),
         };
     }
@@ -68,17 +59,13 @@ pub fn launch(adb: &Adb, device: &ReadyDevice, id: &str) -> Result<bool, String>
         let Some(activity) = first_activity(&list, id) else { continue };
         // 内部类的名称含有 $。
         let output = shell(&format!("am start {intent} -n '{activity}'"))?;
-        if let Some(line) = output.lines().find(|line| line.starts_with("Error")) {
-            return Err(format!("The app was installed but not started - {line}"));
-        }
-        say(&format!("Started {activity}"));
-        return Ok(true);
+        return match output.lines().find(|line| line.starts_with("Error")) {
+            Some(line) => Err(line.to_owned()),
+            None => Ok(Some(activity.to_owned())),
+        };
     }
-    say(NO_ACTIVITY);
-    Ok(false)
+    Ok(None)
 }
-
-const NO_ACTIVITY: &str = "The app was installed. It has no launcher activity to start.";
 
 /// 每个界面占一行，形如 `包名/.类名`，其余行是说明。
 fn first_activity<'a>(list: &'a str, id: &str) -> Option<&'a str> {

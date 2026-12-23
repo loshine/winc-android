@@ -32,6 +32,7 @@ use crate::util::data_folder;
 use state::State;
 
 /// 刚刚运行的应用。
+#[derive(Clone)]
 pub struct Launched {
     pub application_id: String,
     /// 见 [`crate::device::Device::id`]。
