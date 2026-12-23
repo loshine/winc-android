@@ -22,7 +22,7 @@ The configuration is named after the variant and what is launched, and replaces 
 
 **Android: Run App** in the command palette runs the app without a configuration.
 
-Click **Select Device** in the toolbar to choose where the app runs. An emulator that is not running is started when you run the app. With **Auto**, it runs on the only connected device, or on the only emulator if none is connected.
+Click **Select Device** in the toolbar to choose where the app runs. An emulator that is not running is started when you run the app. With **Auto**, it runs on the only connected device, or on the only emulator if none is connected. The dialog always opens with **Auto**, not with the device chosen before.
 
 Choose **All connected devices** to run on every connected device and running emulator at the same time. The app is built once. If it cannot be started on one device, it is still started on the others, and the failures are listed at the end. Logcat shows one device at a time; switch in its device menu.
 
@@ -34,7 +34,7 @@ The variants are read from Gradle the first time, which may take a minute, and k
 
 Once the app has started, Logcat opens in the same tab with `package:mine`, including the logs of an app that crashes at once. If Logcat already shows this device for the project, it is used instead of opening another. Turn off **Open Logcat after running** in the plugin settings if you do not want this.
 
-If the build fails, the errors are listed at the end of the output and reported to Winc's problems panel, except when run from a run configuration. If the panel is not available, turn on the language server module and the problems panel in Winc's settings, or use the command **Terminal: Next Error**. This covers Kotlin, Java, C/C++, resources, manifests and build scripts.
+If the build fails, the errors are listed at the end of the output. Use the command **Terminal: Next Error** to go through them. With the focus in the terminal, press Return to open the source. They do not appear in Winc's problems panel, because Winc does not collect problems from commands that run in the terminal. This covers Kotlin, Java, C/C++, resources, manifests and build scripts.
 
 App data is kept. If the installed app has a different signature or a newer version, you are asked before it is uninstalled. Dynamic feature modules are not installed yet.
 

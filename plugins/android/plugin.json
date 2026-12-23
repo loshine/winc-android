@@ -81,6 +81,7 @@
         "optionLabels": [
           "%device.all%"
         ],
+        "default": "",
         "discover": {
           "command": {
             "command": {
@@ -1158,6 +1159,21 @@
     ],
     "dialogs": [
       {
+        "id": "device",
+        "title": "%command.select-device%",
+        "fields": [
+          "runDevice"
+        ],
+        "footer": {
+          "right": [
+            {
+              "title": "%dialog.select%",
+              "command": "loshine.android.select-device"
+            }
+          ]
+        }
+      },
+      {
         "id": "run-configuration",
         "title": "%command.add-run-configuration%",
         "fields": [
@@ -1205,7 +1221,7 @@
     ],
     "buttons": [
       {
-        "command": "loshine.android.select-device",
+        "command": "dialog:loshine.android.device",
         "where": "toolbar",
         "title": "%button.select-device%",
         "icon": "icons/devices.svg",
