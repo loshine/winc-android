@@ -286,7 +286,7 @@ pub fn variants(context: &Context) -> Result<String, String> {
     let (variants, note) = match receiver.recv_timeout(MAX_WAIT) {
         Ok(Ok(variants)) if variants.is_empty() => (variants, note(NO_MODULES)),
         Ok(Ok(variants)) => (variants, String::new()),
-        Ok(Err(message)) => (gradle.last(), note(&format!("Gradle failed, click Run to see why: {}", summary(&message)))),
+        Ok(Err(message)) => (gradle.last(), note(&format!("Gradle failed, sync the project to see why: {}", summary(&message)))),
         Err(_) => (gradle.last(), note("Still reading the project, open this list again in a while")),
     };
     let line = |variant: &Variant| {

@@ -2,9 +2,11 @@
 
 mod apk;
 pub mod build;
+pub mod configuration;
 pub mod control;
 mod installer;
 mod saved;
+pub mod select;
 mod target;
 
 use std::io::{IsTerminal, Write};
@@ -16,28 +18,17 @@ use crate::logcat::{self, Launched};
 use saved::Saved;
 use target::Target;
 
-/// 提示用户选择设备或变体的说明，名称与工具栏按钮一致。
-const SELECT: &str = "Use the “Select Device & Variant” button to choose one.";
-
-/// 子命令 `run`。选项 `--select` 为 `true` 时，由 `--device`（见 [`crate::device::Device::id`]）
-/// 与 `--variant`（见 [`Variant::id`]）指定并记住，否则使用上次的选择。空的一项自动决定。
+/// 子命令 `run`，使用由 [`select`] 记住的设备与变体，没有选择时自动决定。选项 `--variant` 指定另外的变体，不记住。
 /// 选项 `--logcat` 为 `true` 时，应用启动后在同一个终端中打开 Logcat。
 pub fn run(context: &Context) -> Result<String, String> {
     let adb = context.adb()?;
     let gradle = gradle::find(context)?;
-    let selection = if context.option("--select") == "true" {
-        Saved::update(&gradle, |saved| {
-            context.option("--device").clone_into(&mut saved.device);
-            let variant = context.option("--variant");
-            if variant == gradle::AUTO { "" } else { variant }.clone_into(&mut saved.variant);
-        })
-    } else {
-        Saved::load(&gradle)
-    };
+    let selection = Saved::load(&gradle);
 
     // 先确定设备，避免构建之后才发现没有连接。模拟器在构建的同时启动。
     let target = Target::prepare(context, adb, &selection.device)?;
-    let variant = choose_variant(&gradle, &selection.variant)?;
+    let variant = context.option("--variant");
+    let variant = choose_variant(&gradle, if variant.is_empty() { &selection.variant } else { variant })?;
     say(&format!("Building {variant}"));
     let folder = gradle.build(&variant, false)?;
     let device = target.wait(adb)?;
@@ -86,7 +77,8 @@ fn pick(variants: &[Variant], selected: &str) -> Result<String, String> {
     }
     if !selected.is_empty() {
         let found = variants.iter().map(Variant::id).find(|id| id == selected);
-        return found.ok_or_else(|| format!("The variant {selected} no longer exists. {SELECT}"));
+        return found
+            .ok_or_else(|| format!("The variant {selected} no longer exists. Use “Android: Select Variant” to choose another one."));
     }
     let mut defaults = variants.iter().filter(|variant| variant.default);
     let app = defaults.clone().find(|variant| variant.module == ":app").or_else(|| defaults.next());

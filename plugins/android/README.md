@@ -8,25 +8,33 @@ The plugin is being built one feature at a time. For now it runs apps, and provi
 
 ## Running your app
 
-Click **Run** in the toolbar, or run **Android: Run App**. The app is built with the project's own Gradle, installed and started. Progress is shown in a terminal tab.
+Run **Android: Add Run Configuration** once, from the command palette or the project menu (click the project name), and choose a variant. It is added to `.winc/run.json` in the project. Then choose it in the run menu of Winc's terminal panel and click the run button, or press `⌃R` (`Shift+F10` on Windows and Linux). Add more variants to switch between them in the menu. The app is built with the project's own Gradle, installed and started.
 
-Click **Select Device & Variant** next to it to choose where and what to run. An emulator that is not running is started first. Your choice is remembered for each project, and **Run** uses it from then on. Leave **Remember these values for this project** off in this dialog, or the button will run without asking. With **Auto**, the app runs on the only connected device, or on the only emulator if none is connected, and the default variant of the first app module is used, preferably `:app`.
+The configuration contains the location of the plugin and the plugin settings on this computer, so do not commit it. Add it again after changing the settings or if the plugin was moved. Everything else in the file is kept. Winc's stop button ends the build or closes Logcat, but does not stop the app on the device.
 
-The first time, reading the variants may take a minute. If it is still being read, or if Gradle failed, the list says so. Open it again a little later, or click **Run** to see the messages of Gradle.
+**Android: Run App** in the command palette runs the app without a configuration.
+
+Click **Select Device** in the toolbar to choose where the app runs. An emulator that is not running is started when you run the app. With **Auto**, it runs on the only connected device, or on the only emulator if none is connected.
+
+Run **Android: Select Variant**, also in the project menu, to choose the module and variant for **Android: Run App**, building and configurations added with **Auto**. With **Auto**, the default variant of the first app module is used, preferably `:app`.
+
+Both choices are remembered for each project. Leave **Remember these values for this project** off in these dialogs, or you will not be asked again.
+
+The first time, reading the variants may take a minute. If it is still being read, or if Gradle failed, the list says so. Open it again a little later, or run **Android: Sync Project with Gradle Files** to see the messages of Gradle.
 
 Once the app has started, Logcat opens in the same tab with `package:mine`, including the logs of an app that crashes at once. If Logcat already shows this device for the project, it is used instead of opening another. Turn off **Open Logcat after running** in the plugin settings if you do not want this.
 
-If the build fails, the errors are listed at the end of the output and in Winc's problems panel, where you can click them to go to the line. This covers Kotlin, Java, C/C++, resources, manifests and build scripts.
+If the build fails, the errors are listed at the end of the output and reported to Winc's problems panel, except when run from a run configuration. If the panel is not available, turn on the language server module and the problems panel in Winc's settings, or use the command **Terminal: Next Error**. This covers Kotlin, Java, C/C++, resources, manifests and build scripts.
 
 App data is kept. If the installed app has a different signature or a newer version, you are asked before it is uninstalled. Dynamic feature modules are not installed yet.
 
-**Stop App** in the toolbar stops the app you last ran from Winc, on the device it ran on. **Android: Restart App**, **Android: Clear App Data** and **Android: Uninstall App** are in the project context menu and the command palette, and also apply to that app and device only. Restarting does not build or install again. You are asked before data is cleared or the app is uninstalled.
+**Android: Stop App** stops the app you last ran from Winc, on the device it ran on. **Android: Restart App**, **Android: Clear App Data** and **Android: Uninstall App** work the same way. All of them are in the project menu and the command palette. Restarting does not build or install again. You are asked before data is cleared or the app is uninstalled.
 
-**Android: Build App** builds the variant that **Run** uses without installing it, and shows where the APK is. **Android: Clean Project** deletes the build output of all modules, and **Android: Rebuild App** does both. They are in the same menus and need no device.
+**Android: Build App** builds the selected variant without installing it, and shows where the APK is. **Android: Clean Project** deletes the build output of all modules, and **Android: Rebuild App** does both. They are in the same menus and need no device.
 
 ## Opening Logcat
 
-Click **Logcat** in the toolbar, choose it from the project context menu, or run **Android: Open Logcat**. It opens in a terminal tab. Open it again to view another log side by side.
+Click **Logcat** in the toolbar, choose it from the project menu, or run **Android: Open Logcat**. It opens in a terminal tab. Open it again to view another log side by side.
 
 The device menu at the top lists connected devices, followed by the emulators you have created. Choose an emulator that is not running to start it. Its log appears as soon as it is connected, and it keeps running after you close Logcat. The device you choose is remembered for each project.
 

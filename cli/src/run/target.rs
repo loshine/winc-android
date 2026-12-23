@@ -10,8 +10,10 @@ use crate::device_list::{running, serials};
 use crate::emulator;
 use crate::util::data_folder;
 
-use super::{SELECT, say};
+use super::say;
 
+/// 提示用户选择设备，名称与工具栏按钮一致。
+const SELECT: &str = "Use the “Select Device” button to choose one.";
 const TIMEOUT: Duration = Duration::from_secs(10);
 const INTERVAL: Duration = Duration::from_secs(1);
 
@@ -69,7 +71,7 @@ impl Target {
         }
         if !id.is_empty() {
             let found = connected.into_iter().find(|serial| serial == id);
-            return found.map(Self::Serial).ok_or_else(|| format!("{id} is not connected. Connect it, or select another device. {SELECT}"));
+            return found.map(Self::Serial).ok_or_else(|| format!("{id} is not connected. Connect it or select another device."));
         }
         match connected.as_slice() {
             [serial] => Ok(Self::Serial(serial.clone())),

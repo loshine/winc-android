@@ -380,11 +380,21 @@
         "cwd": "${project:root}",
         "save": "all",
         "in": "terminal",
-        "problemPattern": "gradle"
+        "problemPattern": "gradle",
+        "when": {
+          "projectFiles": [
+            "*/src/main/AndroidManifest.xml",
+            "src/main/AndroidManifest.xml",
+            "*/*/src/main/AndroidManifest.xml",
+            "android/*/src/main/AndroidManifest.xml",
+            "local.properties",
+            "android/local.properties"
+          ]
+        }
       },
       {
-        "id": "run-select",
-        "title": "%command.run-select%",
+        "id": "select-device",
+        "title": "%command.select-device%",
         "shell": false,
         "command": {
           "default": "sh",
@@ -394,19 +404,64 @@
           "default": [
             "${plugin:dir}/launcher/launch.sh",
             "${plugin:dir}/launcher/checksums.txt",
-            "run",
+            "select-device",
             "--project",
             "${project:root}",
             "--sdk",
             "${setting:sdkPath}",
-            "--application-id",
-            "${setting:applicationId}",
-            "--logcat",
-            "${setting:logcatAfterRun}",
-            "--select",
-            "true",
             "--device",
-            "${input:runDevice}",
+            "${input:runDevice}"
+          ],
+          "windows": [
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            "${plugin:dir}/launcher/launch.ps1",
+            "${plugin:dir}/launcher/checksums.txt",
+            "select-device",
+            "--project",
+            "${project:root}",
+            "--sdk",
+            "${setting:sdkPath}",
+            "--device",
+            "${input:runDevice}"
+          ]
+        },
+        "cwd": "${project:root}",
+        "in": "background",
+        "output": {
+          "to": "notify",
+          "title": false
+        },
+        "when": {
+          "projectFiles": [
+            "*/src/main/AndroidManifest.xml",
+            "src/main/AndroidManifest.xml",
+            "*/*/src/main/AndroidManifest.xml",
+            "android/*/src/main/AndroidManifest.xml",
+            "local.properties",
+            "android/local.properties"
+          ]
+        }
+      },
+      {
+        "id": "select-variant",
+        "title": "%command.select-variant%",
+        "shell": false,
+        "command": {
+          "default": "sh",
+          "windows": "powershell"
+        },
+        "args": {
+          "default": [
+            "${plugin:dir}/launcher/launch.sh",
+            "${plugin:dir}/launcher/checksums.txt",
+            "select-variant",
+            "--project",
+            "${project:root}",
+            "--sdk",
+            "${setting:sdkPath}",
             "--variant",
             "${input:runVariant}"
           ],
@@ -417,27 +472,96 @@
             "-File",
             "${plugin:dir}/launcher/launch.ps1",
             "${plugin:dir}/launcher/checksums.txt",
-            "run",
+            "select-variant",
             "--project",
             "${project:root}",
             "--sdk",
             "${setting:sdkPath}",
-            "--application-id",
-            "${setting:applicationId}",
-            "--logcat",
-            "${setting:logcatAfterRun}",
-            "--select",
-            "true",
-            "--device",
-            "${input:runDevice}",
             "--variant",
             "${input:runVariant}"
           ]
         },
         "cwd": "${project:root}",
-        "save": "all",
-        "in": "terminal",
-        "problemPattern": "gradle"
+        "in": "background",
+        "output": {
+          "to": "notify",
+          "title": false
+        },
+        "when": {
+          "projectFiles": [
+            "*/src/main/AndroidManifest.xml",
+            "src/main/AndroidManifest.xml",
+            "*/*/src/main/AndroidManifest.xml",
+            "android/*/src/main/AndroidManifest.xml",
+            "local.properties",
+            "android/local.properties"
+          ]
+        }
+      },
+      {
+        "id": "add-run-configuration",
+        "title": "%command.add-run-configuration%",
+        "shell": false,
+        "command": {
+          "default": "sh",
+          "windows": "powershell"
+        },
+        "args": {
+          "default": [
+            "${plugin:dir}/launcher/launch.sh",
+            "${plugin:dir}/launcher/checksums.txt",
+            "add-run-configuration",
+            "--project",
+            "${project:root}",
+            "--sdk",
+            "${setting:sdkPath}",
+            "--variant",
+            "${input:runVariant}",
+            "--application-id",
+            "${setting:applicationId}",
+            "--logcat",
+            "${setting:logcatAfterRun}",
+            "--launcher",
+            "${plugin:dir}/launcher"
+          ],
+          "windows": [
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            "${plugin:dir}/launcher/launch.ps1",
+            "${plugin:dir}/launcher/checksums.txt",
+            "add-run-configuration",
+            "--project",
+            "${project:root}",
+            "--sdk",
+            "${setting:sdkPath}",
+            "--variant",
+            "${input:runVariant}",
+            "--application-id",
+            "${setting:applicationId}",
+            "--logcat",
+            "${setting:logcatAfterRun}",
+            "--launcher",
+            "${plugin:dir}/launcher"
+          ]
+        },
+        "cwd": "${project:root}",
+        "in": "background",
+        "output": {
+          "to": "notify",
+          "title": false
+        },
+        "when": {
+          "projectFiles": [
+            "*/src/main/AndroidManifest.xml",
+            "src/main/AndroidManifest.xml",
+            "*/*/src/main/AndroidManifest.xml",
+            "android/*/src/main/AndroidManifest.xml",
+            "local.properties",
+            "android/local.properties"
+          ]
+        }
       },
       {
         "id": "build",
@@ -474,7 +598,17 @@
         "cwd": "${project:root}",
         "save": "all",
         "in": "terminal",
-        "problemPattern": "gradle"
+        "problemPattern": "gradle",
+        "when": {
+          "projectFiles": [
+            "*/src/main/AndroidManifest.xml",
+            "src/main/AndroidManifest.xml",
+            "*/*/src/main/AndroidManifest.xml",
+            "android/*/src/main/AndroidManifest.xml",
+            "local.properties",
+            "android/local.properties"
+          ]
+        }
       },
       {
         "id": "rebuild",
@@ -511,7 +645,17 @@
         "cwd": "${project:root}",
         "save": "all",
         "in": "terminal",
-        "problemPattern": "gradle"
+        "problemPattern": "gradle",
+        "when": {
+          "projectFiles": [
+            "*/src/main/AndroidManifest.xml",
+            "src/main/AndroidManifest.xml",
+            "*/*/src/main/AndroidManifest.xml",
+            "android/*/src/main/AndroidManifest.xml",
+            "local.properties",
+            "android/local.properties"
+          ]
+        }
       },
       {
         "id": "clean",
@@ -548,7 +692,17 @@
         "cwd": "${project:root}",
         "save": "all",
         "in": "terminal",
-        "problemPattern": "gradle"
+        "problemPattern": "gradle",
+        "when": {
+          "projectFiles": [
+            "*/src/main/AndroidManifest.xml",
+            "src/main/AndroidManifest.xml",
+            "*/*/src/main/AndroidManifest.xml",
+            "android/*/src/main/AndroidManifest.xml",
+            "local.properties",
+            "android/local.properties"
+          ]
+        }
       },
       {
         "id": "stop",
@@ -587,6 +741,16 @@
         "output": {
           "to": "notify",
           "title": false
+        },
+        "when": {
+          "projectFiles": [
+            "*/src/main/AndroidManifest.xml",
+            "src/main/AndroidManifest.xml",
+            "*/*/src/main/AndroidManifest.xml",
+            "android/*/src/main/AndroidManifest.xml",
+            "local.properties",
+            "android/local.properties"
+          ]
         }
       },
       {
@@ -626,6 +790,16 @@
         "output": {
           "to": "notify",
           "title": false
+        },
+        "when": {
+          "projectFiles": [
+            "*/src/main/AndroidManifest.xml",
+            "src/main/AndroidManifest.xml",
+            "*/*/src/main/AndroidManifest.xml",
+            "android/*/src/main/AndroidManifest.xml",
+            "local.properties",
+            "android/local.properties"
+          ]
         }
       },
       {
@@ -666,7 +840,17 @@
           "to": "notify",
           "title": false
         },
-        "confirm": "%confirm.clear-data%"
+        "confirm": "%confirm.clear-data%",
+        "when": {
+          "projectFiles": [
+            "*/src/main/AndroidManifest.xml",
+            "src/main/AndroidManifest.xml",
+            "*/*/src/main/AndroidManifest.xml",
+            "android/*/src/main/AndroidManifest.xml",
+            "local.properties",
+            "android/local.properties"
+          ]
+        }
       },
       {
         "id": "uninstall",
@@ -706,7 +890,17 @@
           "to": "notify",
           "title": false
         },
-        "confirm": "%confirm.uninstall%"
+        "confirm": "%confirm.uninstall%",
+        "when": {
+          "projectFiles": [
+            "*/src/main/AndroidManifest.xml",
+            "src/main/AndroidManifest.xml",
+            "*/*/src/main/AndroidManifest.xml",
+            "android/*/src/main/AndroidManifest.xml",
+            "local.properties",
+            "android/local.properties"
+          ]
+        }
       },
       {
         "id": "logcat",
@@ -782,7 +976,17 @@
         "cwd": "${project:root}",
         "save": "all",
         "in": "terminal",
-        "problemPattern": "gradle"
+        "problemPattern": "gradle",
+        "when": {
+          "projectFiles": [
+            "*/src/main/AndroidManifest.xml",
+            "src/main/AndroidManifest.xml",
+            "*/*/src/main/AndroidManifest.xml",
+            "android/*/src/main/AndroidManifest.xml",
+            "local.properties",
+            "android/local.properties"
+          ]
+        }
       },
       {
         "id": "screenshot",
@@ -910,36 +1114,10 @@
     ],
     "buttons": [
       {
-        "command": "loshine.android.run",
+        "command": "loshine.android.select-device",
         "where": "toolbar",
-        "title": "%button.run%",
-        "icon": "winc:run",
-        "when": {
-          "projectFiles": [
-            "*/src/main/AndroidManifest.xml",
-            "src/main/AndroidManifest.xml",
-            "local.properties"
-          ]
-        }
-      },
-      {
-        "command": "loshine.android.run-select",
-        "where": "toolbar",
-        "title": "%button.run-select%",
+        "title": "%button.select-device%",
         "icon": "icons/devices.svg",
-        "when": {
-          "projectFiles": [
-            "*/src/main/AndroidManifest.xml",
-            "src/main/AndroidManifest.xml",
-            "local.properties"
-          ]
-        }
-      },
-      {
-        "command": "loshine.android.stop",
-        "where": "toolbar",
-        "title": "%button.stop%",
-        "icon": "winc:stop",
         "when": {
           "projectFiles": [
             "*/src/main/AndroidManifest.xml",
@@ -990,6 +1168,34 @@
     ],
     "menus": [
       {
+        "command": "loshine.android.add-run-configuration",
+        "where": [
+          "project"
+        ],
+        "icon": "winc:run",
+        "when": {
+          "projectFiles": [
+            "*/src/main/AndroidManifest.xml",
+            "src/main/AndroidManifest.xml",
+            "local.properties"
+          ]
+        }
+      },
+      {
+        "command": "loshine.android.select-variant",
+        "where": [
+          "project"
+        ],
+        "icon": "winc:layers",
+        "when": {
+          "projectFiles": [
+            "*/src/main/AndroidManifest.xml",
+            "src/main/AndroidManifest.xml",
+            "local.properties"
+          ]
+        }
+      },
+      {
         "command": "loshine.android.build",
         "where": [
           "project"
@@ -1023,6 +1229,20 @@
           "project"
         ],
         "icon": "winc:clean",
+        "when": {
+          "projectFiles": [
+            "*/src/main/AndroidManifest.xml",
+            "src/main/AndroidManifest.xml",
+            "local.properties"
+          ]
+        }
+      },
+      {
+        "command": "loshine.android.stop",
+        "where": [
+          "project"
+        ],
+        "icon": "winc:stop",
         "when": {
           "projectFiles": [
             "*/src/main/AndroidManifest.xml",
