@@ -225,8 +225,7 @@ impl Recorder {
 
     fn record_emulator(&self, mut on_progress: impl FnMut(Progress)) -> Result<PathBuf, String> {
         let folder = self.console(TIMEOUT, &["avd", "path"]).map_err(|e| failure(&e))?;
-        let file = Path::new(folder.lines().next().unwrap_or_default().trim()).join("tmp.webm");
-        remove(&file);
+        let file = Path::new(folder.lines().next().unwrap_or_default().trim()).join(format!("screen-recording-{}.webm", now_millis()));
         let bit_rate = (self.options.bit_rate.min(MAX_EMULATOR_MBPS) * 1_000_000).to_string();
         let time_limit = LIMIT.as_secs().to_string();
         let size = self.size();
@@ -250,12 +249,11 @@ impl Recorder {
         if !file.is_file() {
             return Err(FAILED.to_owned());
         }
-        let saved = self.save(|to| {
-            // 录像可能很大，在同一磁盘上时不必复制。
-            fs::rename(&file, to).or_else(|_| fs::copy(&file, to).map(drop)).map_err(|e| e.to_string())
-        });
+        // 保存失败时这是唯一的一份，不删除。
+        let saved = self.save(|to| fs::copy(&file, to).map(drop).map_err(|e| e.to_string()));
+        let saved = saved.map_err(|e| format!("{e}\nThe recording is still at {}", file.display()))?;
         remove(&file);
-        saved
+        Ok(saved)
     }
 
     /// 由 `write` 写入临时文件，成功后再改为最终的名称。
@@ -316,15 +314,54 @@ mod tests {
         assert_eq!(failure("ERROR: unable to configure codec\n"), "Failed to record the screen - unable to configure codec");
     }
 
-    /// 用脚本代替 adb，验证从开始到取回文件的过程。
+    /// 用脚本代替 adb，返回它所在的临时目录。
+    #[cfg(unix)]
+    fn fake_adb(name: &str, script: &str) -> (PathBuf, Adb) {
+        use std::os::unix::fs::PermissionsExt;
+
+        let folder = std::env::temp_dir().join(format!("winc-recorder-{name}-{}", std::process::id()));
+        let tools = folder.join("platform-tools");
+        fs::create_dir_all(&tools).unwrap();
+        fs::write(tools.join("adb"), script).unwrap();
+        fs::set_permissions(tools.join("adb"), fs::Permissions::from_mode(0o755)).unwrap();
+        let adb = Adb::find(folder.to_str(), &folder).unwrap();
+        (folder, adb)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn keeps_emulator_recording_when_saving_fails() {
+        let script = r#"#!/bin/sh
+root=$(dirname "$0")/..
+case "$*" in
+    *"avd path") echo "$root" ;;
+    *"screenrecord start"*) for file; do :; done; echo video > "$file" ;;
+esac
+"#;
+        let (folder, adb) = fake_adb("emulator", script);
+        // 目录的位置上是一个文件，不能保存。
+        fs::write(folder.join("out"), "").unwrap();
+        let options = Options {
+            serial: String::from("s"),
+            sdk: 34,
+            emulator: true,
+            scale: 100,
+            bit_rate: 4,
+            show_taps: false,
+            file: folder.join("out/a.webm"),
+        };
+        let recorder = Recorder::new(adb, options);
+        recorder.stop();
+        let error = recorder.run(|_| {}).unwrap_err();
+        let kept = error.rsplit_once(" still at ").map(|(_, file)| fs::read_to_string(file).unwrap());
+        fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(kept.as_deref(), Some("video\n"), "{error}");
+    }
+
+    /// 从开始到取回文件的过程。
     #[cfg(unix)]
     #[test]
     fn records_and_restores_settings() {
-        use std::os::unix::fs::PermissionsExt;
-
-        let folder = std::env::temp_dir().join(format!("winc-recorder-{}", std::process::id()));
-        let tools = folder.join("platform-tools");
-        fs::create_dir_all(&tools).unwrap();
         let script = r#"#!/bin/sh
 root=$(dirname "$0")/..
 shift 2
@@ -337,9 +374,7 @@ case "$*" in
     pull*) echo video > "$3" ;;
 esac
 "#;
-        fs::write(tools.join("adb"), script).unwrap();
-        fs::set_permissions(tools.join("adb"), fs::Permissions::from_mode(0o755)).unwrap();
-        let adb = Adb::find(folder.to_str(), &folder).unwrap();
+        let (folder, adb) = fake_adb("device", script);
         let options = Options {
             serial: String::from("s"),
             sdk: 34,
