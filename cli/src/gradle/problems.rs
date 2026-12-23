@@ -379,14 +379,18 @@ fn original(blame: &str, merged: &str, line: usize) -> Option<(String, usize)> {
     let same = logs.iter().filter(|log| name(log) == merged);
     let similar = logs.iter().filter(|log| name(log).ends_with(merged));
     same.chain(similar).flat_map(|log| log.get("map").items()).find_map(|part| {
-        let numbers = |side: &str, key: &str| -> Option<Vec<usize>> {
-            part.get(side).get(key).as_str()?.split(',').map(|text| text.parse().ok()).collect()
+        // 增量构建时没有改动的部分在来源中的行为 -1，这里为 `None`。
+        let numbers = |side: &str, key: &str| -> Option<Vec<Option<usize>>> {
+            Some(part.get(side).get(key).as_str()?.split(',').map(|text| text.parse().ok()).collect())
         };
         let (from, starts) = (numbers("from", "startLines")?, numbers("to", "startLines")?);
         // 只有一行时没有结束的行。
         let ends = numbers("to", "endLines").unwrap_or_else(|| starts.clone());
-        let i = starts.iter().zip(&ends).position(|(start, end)| (*start..=*end).contains(&line))?;
-        Some((part.get("source").as_str()?.to_owned(), from.get(i)? + line - starts[i] + 1))
+        let line = from.iter().zip(starts.iter().zip(&ends)).find_map(|(from, (start, end))| {
+            let (from, start, end) = ((*from)?, (*start)?, (*end)?);
+            (start..=end).contains(&line).then(|| from + line - start + 1)
+        })?;
+        Some((part.get("source").as_str()?.to_owned(), line))
     })
 }
 
@@ -515,7 +519,7 @@ mod tests {
         let blame = r#"{"logs":[{"outputFile":"/daemon/app-merge-1:/values/values.xml","map":[
             {"source":"app-main-5:/values/s.xml","from":{"startLines":"1"},"to":{"startLines":"2"}}]},
             {"outputFile":"app-merge-1:/values/values.xml","map":[
-            {"source":"app-main-5:/values/s.xml","from":{"startLines":"-1"},"to":{"startLines":"2"}},
+            {"source":"app-main-5:/values/s.xml","from":{"startLines":"-1,2"},"to":{"startLines":"2,7"}},
             {"source":"app-main-5:/values/t.xml","from":{"startLines":"1,2"},"to":{"startLines":"3,4","endLines":"3,6"}}]}]}"#;
         write("app/build/intermediates/merged_res_blame_folder/debug/out/multi-v2/values.json", blame);
         let sources = Sources::new(&root, "freeDebug");
@@ -539,6 +543,9 @@ mod tests {
             "error: app/src/main/res/layout/l.xml:3:5: Not closed\n\
             error: app/src/main/res/values/s.xml:3: Found item String/a more than one time\n"
         );
+        // 增量构建后，没有改动的部分在记录中的行为 -1，不影响其余部分，它自己的来源在另一处。
+        assert_eq!(sources.locate("app-merge-1", "values/values.xml", 8), Some((res.join("values/s.xml"), 3)));
+        assert_eq!(sources.locate("app-merge-1", "values/values.xml", 3), Some((res.join("values/s.xml"), 2)));
 
         let output = "     app-main-5:/layout/l.xml:4: error: attribute android:nope not found.\n\
             Execution failed for task ':app:createDebugCompatibleScreenManifests' (registered by plugin 'x').\n\
