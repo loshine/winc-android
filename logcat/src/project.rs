@@ -1,0 +1,179 @@
+//! 当前项目：`package:mine` 对应的应用包名，以及堆栈中的源文件。
+
+use std::collections::{BTreeSet, HashMap};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, RwLock};
+
+use regex::Regex;
+
+use crate::util::{file_name, regex};
+
+const MODULE_DEPTH: usize = 5;
+const BUILT_DEPTH: usize = 6;
+
+#[derive(Default)]
+struct Detected {
+    ids: Arc<BTreeSet<String>>,
+    android: bool,
+}
+
+pub struct Project {
+    pub root: PathBuf,
+    /// 用户在设置中填写了包名，不再自动识别。
+    configured: bool,
+    detected: RwLock<Detected>,
+    /// 源文件名到路径的索引。
+    sources: RwLock<HashMap<String, Vec<PathBuf>>>,
+}
+
+/// 匹配构建脚本中 `key = "值"` 的几种写法。
+macro_rules! quoted {
+    ($key:literal) => {
+        regex!(concat!($key, r#"(?:\.set\(|\s*=|\s*\(|\s)\s*["']([A-Za-z0-9._]+)["']"#))
+    };
+}
+
+impl Project {
+    /// `configured` 是用户填写的包名，以逗号分隔。
+    pub fn new(root: PathBuf, configured: &str) -> Self {
+        let ids: BTreeSet<_> =
+            configured.split(|c: char| c == ',' || c == ';' || c.is_whitespace()).filter(|id| !id.is_empty()).map(str::to_owned).collect();
+        let configured = !ids.is_empty();
+        Self { root, configured, detected: RwLock::new(Detected { ids: Arc::new(ids), android: configured }), sources: RwLock::default() }
+    }
+
+    pub fn application_ids(&self) -> Arc<BTreeSet<String>> {
+        self.detected.read().unwrap_or_else(|e| e.into_inner()).ids.clone()
+    }
+
+    pub fn is_android(&self) -> bool {
+        self.detected.read().unwrap_or_else(|e| e.into_inner()).android
+    }
+
+    /// 重新识别包名，返回是否有变化。
+    pub fn refresh(&self) -> bool {
+        if self.configured {
+            return false;
+        }
+        let mut ids = BTreeSet::new();
+        let mut android = false;
+        let skipped = |name: &str| name.starts_with('.') || matches!(name, "build" | "src" | "node_modules" | "buildSrc");
+        walk(&self.root, MODULE_DEPTH, &skipped, &mut |file, name| {
+            if name == "build.gradle" || name == "build.gradle.kts" {
+                android |= add_module(file, &mut ids);
+            }
+        });
+        let mut detected = self.detected.write().unwrap_or_else(|e| e.into_inner());
+        let changed = *detected.ids != ids || detected.android != android;
+        *detected = Detected { ids: Arc::new(ids), android };
+        changed
+    }
+
+    /// 建立源文件名到路径的索引。
+    pub fn index_sources(&self) {
+        let mut index: HashMap<String, Vec<PathBuf>> = HashMap::new();
+        let skipped = |name: &str| name.starts_with('.') || matches!(name, "build" | "node_modules");
+        walk(&self.root, usize::MAX, &skipped, &mut |file, name| {
+            if name.ends_with(".kt") || name.ends_with(".java") {
+                index.entry(name.to_owned()).or_default().push(file.to_owned());
+            }
+        });
+        *self.sources.write().unwrap_or_else(|e| e.into_inner()) = index;
+    }
+
+    pub fn has_source(&self, file_name: &str) -> bool {
+        self.sources.read().unwrap_or_else(|e| e.into_inner()).contains_key(file_name)
+    }
+
+    /// 返回堆栈帧对应的源文件。有同名文件时只留目录与包名一致的，都不一致时全部返回。
+    pub fn sources(&self, file_name: &str, method: &str) -> Vec<PathBuf> {
+        let files = self.sources.read().unwrap_or_else(|e| e.into_inner()).get(file_name).cloned().unwrap_or_default();
+        if files.len() < 2 {
+            return files;
+        }
+        let parts: Vec<_> = method.split('.').collect();
+        for length in (1..parts.len()).rev() {
+            let folder: PathBuf = parts[..length].iter().collect();
+            let same: Vec<_> = files.iter().filter(|file| file.parent().is_some_and(|parent| parent.ends_with(&folder))).cloned().collect();
+            if !same.is_empty() {
+                return same;
+            }
+        }
+        files
+    }
+}
+
+/// 遍历目录中的文件，不跟随符号链接，跳过无法读取的目录。
+fn walk(folder: &Path, depth: usize, skipped: &dyn Fn(&str) -> bool, visit: &mut dyn FnMut(&Path, &str)) {
+    if depth == 0 {
+        return;
+    }
+    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            visit(&entry.path(), &name);
+        } else if !skipped(&name) {
+            walk(&entry.path(), depth - 1, skipped, visit);
+        }
+    }
+}
+
+/// 收集一个模块的包名，返回它是否是 Android 模块。
+fn add_module(build_file: &Path, ids: &mut BTreeSet<String>) -> bool {
+    let source = read(build_file);
+    let text = regex!(r"(?m)^\s*(//|\*|/\*).*$").replace_all(&source, "");
+    let text = regex!(r"(?m)^.*apply[\s(]+false.*$").replace_all(&text, "");
+    let mut built = BTreeSet::new();
+    if let Some(module) = build_file.parent() {
+        for folder in ["build/outputs/apk", "build/intermediates/apk"] {
+            walk(&module.join(folder), BUILT_DEPTH, &|_| false, &mut |file, name| {
+                if name == "output-metadata.json" {
+                    built.extend(all(regex!(r#""applicationId"\s*:\s*"([^"]+)""#), &read(file)));
+                }
+            });
+        }
+    }
+    let has_built = !built.is_empty();
+    ids.append(&mut built);
+    if !regex!(r"com\.android\.application|[aA]ndroid[._-]?[aA]pplication|\bapplicationId\b").is_match(&text) {
+        return has_built || regex!(r"com\.android\.|[aA]ndroid[._-]?([aA]pplication|[lL]ibrary)|\bandroid\s*\{").is_match(&text);
+    }
+    let mut bases = all(quoted!(r"\bapplicationId"), &text);
+    if bases.is_empty() && !has_built {
+        bases = all(quoted!(r"\bnamespace"), &text);
+    }
+    // 渠道的后缀在前，构建类型的后缀在后。无法区分二者，因此列出所有组合，多出的包名不对应任何进程。
+    let mut suffixes: Vec<String> = Vec::new();
+    for suffix in all(quoted!(r"\bapplicationIdSuffix"), &text) {
+        let suffix = if suffix.starts_with('.') { suffix } else { format!(".{suffix}") };
+        if suffixes.len() < 16 && !suffixes.contains(&suffix) {
+            suffixes.push(suffix);
+        }
+    }
+    for base in bases {
+        for first in &suffixes {
+            ids.insert(format!("{base}{first}"));
+            for second in suffixes.iter().filter(|second| *second != first) {
+                ids.insert(format!("{base}{first}{second}"));
+            }
+        }
+        ids.insert(base);
+    }
+    true
+}
+
+fn all(pattern: &Regex, text: &str) -> Vec<String> {
+    pattern.captures_iter(text).map(|found| found[1].to_owned()).collect()
+}
+
+fn read(file: &Path) -> String {
+    match fs::read(file) {
+        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+        Err(e) => {
+            crate::log::warn(format_args!("Failed to read {}", file_name(file)), e);
+            String::new()
+        }
+    }
+}

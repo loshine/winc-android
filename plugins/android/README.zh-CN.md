@@ -1,63 +1,86 @@
 # Android
 
-面向 [Winc](https://github.com/DEEIX-AI/Winc) 的声明式 Android 开发插件，集成 Gradle 构建运行、ADB 设备调试与 Android 模拟器（AVD）管理。
+在 [Winc](https://github.com/DEEIX-AI/Winc) 中使用与 Android Studio 一致的 Logcat：相同的过滤语法、格式、图标与操作，配色跟随 Winc 主题。
 
-## 功能概览
+插件按功能逐个开发，目前只提供 Logcat。
 
-### Gradle 构建与运行
-* **构建、安装并启动**：执行 `:<module>:install<Variant>`（自动通过 `ANDROID_SERIAL` 绑定选定设备），安装完成后自动拉起应用主界面。
-* **构建 / 安装 / 清理**：支持 `assemble<Variant>`、`install<Variant>`、`clean` 以及自定义 Gradle 任务。
-* **测试与 Lint**：支持单元测试（`test<Variant>UnitTest`）、仪器测试（`connected<Variant>AndroidTest`）和 Android Lint（`lint<Variant>`）。
-* **错误跳转**：内置 Kotlin、Java 与 Android XML/AAPT2 错误匹配规则，可直接点击报错跳转源码行。
+## 打开
 
-### ADB 设备与调试
-* **动态设备发现**：在设置和「Android 控制台」中自动执行 `adb devices -l` 发现已连接的真机与模拟器并展示型号。
-* **实时 Logcat**：一键在内置终端打开彩色 Logcat（应用正在运行时自动按 PID 过滤，也可按最低日志级别或自定义 Tag 过滤）。
-* **APK 安装**：支持通过文件选择器安装 `.apk`，或在文件树右键 `.apk` 文件直接安装。
-* **常用设备操作**：启动应用、强行停止、清除应用数据、卸载应用、截取屏幕 PNG、查看当前前台 Activity。
+点击工具栏的 **Logcat** 按钮、在项目右键菜单中选择，或运行命令「Android：打开 Logcat」。Logcat 会在一个终端标签中打开；需要同时查看多份日志时，再打开一次即可。
 
-### 模拟器（AVD）管理
-* **动态发现 AVD**：自动通过 `emulator -list-avds` 列出本机所有虚拟设备。
-* **启动 / 冷启动 / 关闭**：支持正常启动、无快照冷启动（`-no-snapshot-load`），以及通过 `adb emu kill` 关闭目标模拟器。
+## 过滤
 
-### Android 控制台
-* 点击工具栏或状态栏的 **Android** 按钮打开控制台对话框，集中切换 Gradle 模块、构建变体、目标设备、应用包名和 Logcat 级别，并直接执行常用操作。
-
-## 依赖工具
-
-本插件仅调用本机已安装的 Android 工具链，不会自动下载或安装任何二进制程序。
-
-| 工具 | 用途 |
+| 写法 | 含义 |
 | --- | --- |
-| JDK 与 Gradle / `./gradlew` | 构建、测试与 Lint 检查 |
-| Android SDK Platform-Tools（`adb`） | 设备发现、安装 APK、Logcat、截屏与应用控制 |
-| Android Emulator（`emulator`） | 列出并启动 AVD 模拟器（仅使用真机时可选） |
+| `package:mine` | 当前项目的应用 |
+| `tag:` `package:` `process:` `message:` `line:` | 字段包含文字 |
+| `tag=:` | 完全相同 |
+| `tag~:` | 匹配正则表达式 |
+| `-tag:` | 取反，可与 `=`、`~` 组合 |
+| `level:WARN` | 不低于该级别 |
+| `is:crash` `is:stacktrace` `is:firebase` `is:error` | 崩溃、堆栈、Firebase、恰为该级别 |
+| `age:5m` | 最近一段时间，单位为 `s` `m` `h` `d` |
+| `name:Foo` | 为过滤条件命名，显示在历史中 |
+| `&` `\|` `( )` | 组合条件 |
 
-### 安装方式
+不写运算符时，同一字段的条件之间为「或」，不同字段之间为「与」。语法有误时，整段文字按普通文字匹配。
 
-* **macOS**：安装 [Android Studio](https://developer.android.com/studio)，或通过 Homebrew 安装 platform-tools：
-  ```sh
-  brew install --cask android-platform-tools
-  ```
-* **Linux**：安装 [Android Studio](https://developer.android.com/studio) 或通过包管理器安装（如 `sudo apt install android-sdk-platform-tools`）。
-* **Windows**：安装 [Android Studio](https://developer.android.com/studio) 或通过 winget 安装：
-  ```powershell
-  winget install Google.PlatformTools
-  ```
+## 快捷键
 
-### SDK 路径自动探测顺序
+| 按键 | 操作 |
+| --- | --- |
+| `Tab` / `Esc` | 切换到过滤框 / 回到日志 |
+| `Ctrl+Space` | 补全 |
+| `Ctrl+F`、`F3`、`Shift+F3` | 查找、下一个、上一个 |
+| `Ctrl+L` | 清除 |
+| `Ctrl+P` | 暂停或继续 |
+| `Ctrl+R` | 重启 Logcat；查看文件时重新载入 |
+| `Ctrl+G` | 滚动到末尾 |
+| `Ctrl+T` | 自动换行 |
+| `Ctrl+Y` | 切换标准与紧凑视图 |
+| `Ctrl+O` | 格式菜单 |
+| `Ctrl+S` | 导出 |
+| `Ctrl+C` | 复制选中的文字；没有选中时连按两次退出 |
+| `Ctrl+单击` 或 `Alt+单击` | 将标签、包名等加入或移出过滤条件 |
+| `Shift+滚轮` | 左右滚动 |
 
-即使 `adb` 或 `emulator` 未加入全局 `PATH`，插件也会依次尝试查找：
-1. 插件设置中的「Android SDK 路径」（`sdkPath`）
-2. 环境变量 `ANDROID_HOME`、`ANDROID_SDK_ROOT`
-3. 项目根目录 `local.properties` 中的 `sdk.dir`
-4. 系统默认 SDK 目录（macOS `~/Library/Android/sdk`、Linux `~/Android/Sdk`、Windows `%LOCALAPPDATA%\Android\Sdk`）
-5. 系统 `PATH`
+其余操作在左侧工具栏和右键菜单中。
+
+> 日志区由 Logcat 处理鼠标，请用 `Ctrl+C` 复制其中选中的文字。`⌘C` 只复制 Winc 终端自己的选区，按住 `Shift` 拖动可以建立这种选区。
+
+## 依赖
+
+首次使用和更新后，插件会从 [GitHub 发布页](https://github.com/loshine/winc-android/releases)下载适合本机的 Logcat 程序（约 1.5 MB），并用插件自带的校验值核对。下载失败时，终端会显示需要自行下载的文件和存放位置。
+
+支持 macOS（Apple 芯片与 Intel）、Linux（x86_64 与 ARM64）和 Windows（x86_64）。需要本机已有 **adb**（Android SDK Platform-Tools）：依次查找插件设置中的 SDK 路径、`ANDROID_HOME`、`ANDROID_SDK_ROOT`、`local.properties`、系统默认目录和 `PATH`。
+
+## 设置
+
+* **Android SDK 路径**：自动查找不到 `adb` 时填写。
+* **应用包名**：`package:mine` 对应的包名，多个用逗号分隔。留空时从构建产物和 `build.gradle(.kts)` 识别。
+
+缓冲区大小、忽略的标签与应用等选项在 Logcat 左侧的 ⚙ 中。
+
+项目首次打开 Logcat 时，自动检测包名，只显示本项目应用的日志（即 `package:mine`）。
+
+## 与 Android Studio 的差别
+
+Winc 的插件不能绘制自己的面板，因此 Logcat 是终端里的全屏程序，对话框以字符呈现，字体随终端设置。日志级别与标签的颜色取自 Winc 主题，因此与 Android Studio 的默认配色不同。此外：
+
+* 没有拆分面板，请使用 Winc 的终端分屏。
+* 没有截图与录屏按钮。
+* 不支持用 ProGuard/R8 映射还原堆栈。
+* 没有横向滚动条，请用 `Shift+滚轮`。
+* 目前只有 macOS 版在真实环境中验证过。
 
 ## 权限说明
 
-插件申请运行 `sh`、`powershell`、`adb`、`emulator`、`gradle`、`gradle.bat`、`gradlew` 和 `gradlew.bat` 的进程权限，首次启用时由你在 Winc 中逐项审批。
+插件申请运行 `sh`（macOS、Linux）与 `powershell`（Windows），用来执行下载并启动 Logcat 的脚本。Logcat 本身会启动：
+
+* `adb`：列出设备、读取日志与进程。选择相应操作时才会清除日志，或停止、结束、崩溃应用。
+* `winc`：打开源码与导出的文件。
+* 系统的打开命令：在浏览器中打开日志里的网址。
 
 ## 许可证
 
-MIT — 详见 [LICENSE](LICENSE)。
+MIT，见 [LICENSE](LICENSE)。部分内容移植自 Android Studio 与 IntelliJ Platform，见 [LICENSE-THIRD-PARTY.md](LICENSE-THIRD-PARTY.md)。

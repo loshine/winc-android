@@ -1,2 +1,21 @@
-.DS_Store
+# 构建产物：运行 logcat/build.sh 生成
+/logcat/target/
+/plugins/android/logcat/bin/
+
+# release.sh 生成的发布文件与 winc plugin pack 生成的安装包
+/dist/
 *.zip
+
+# 本机配置
+/.claude/settings.local.json
+/.idea/
+/.vscode/
+*.iml
+
+# 系统与临时文件
+.DS_Store
+Thumbs.db
+__pycache__/
+*.log
+*.swp
+*.tmp
