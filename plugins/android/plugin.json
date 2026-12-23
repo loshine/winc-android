@@ -18,6 +18,16 @@
       "command": "powershell"
     }
   ],
+  "problemPatterns": {
+    "gradle": {
+      "regexp": "^(error): (.+?):(\\d+):(?:(\\d+):)? (.+)$",
+      "severity": 1,
+      "file": 2,
+      "line": 3,
+      "column": 4,
+      "message": 5
+    }
+  },
   "contributes": {
     "settings": [
       {
@@ -369,7 +379,8 @@
         },
         "cwd": "${project:root}",
         "save": "all",
-        "in": "terminal"
+        "in": "terminal",
+        "problemPattern": "gradle"
       },
       {
         "id": "run-select",
@@ -425,7 +436,8 @@
         },
         "cwd": "${project:root}",
         "save": "all",
-        "in": "terminal"
+        "in": "terminal",
+        "problemPattern": "gradle"
       },
       {
         "id": "build",
@@ -461,7 +473,8 @@
         },
         "cwd": "${project:root}",
         "save": "all",
-        "in": "terminal"
+        "in": "terminal",
+        "problemPattern": "gradle"
       },
       {
         "id": "rebuild",
@@ -497,7 +510,8 @@
         },
         "cwd": "${project:root}",
         "save": "all",
-        "in": "terminal"
+        "in": "terminal",
+        "problemPattern": "gradle"
       },
       {
         "id": "clean",
@@ -533,7 +547,8 @@
         },
         "cwd": "${project:root}",
         "save": "all",
-        "in": "terminal"
+        "in": "terminal",
+        "problemPattern": "gradle"
       },
       {
         "id": "stop",
@@ -766,7 +781,8 @@
         },
         "cwd": "${project:root}",
         "save": "all",
-        "in": "terminal"
+        "in": "terminal",
+        "problemPattern": "gradle"
       },
       {
         "id": "screenshot",

@@ -3,6 +3,9 @@
 //! 执行项目自己的 Gradle，附加一个初始化脚本，由 Android Gradle 插件报告结果，不改动项目。
 //! 这可能需要几十秒，因此结果保存在数据目录中，构建脚本没有变化时直接使用。
 
+mod output;
+mod problems;
+
 use std::fs::{self, File};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
@@ -146,8 +149,9 @@ impl Gradle {
 
     /// 删除所有模块的构建结果，在终端中显示 Gradle 的输出。不用初始化脚本，因此不限 Android Gradle 插件的版本。
     pub fn clean(&self) -> Result<(), String> {
-        let status = self.command()?.arg(CLEAN).status().map_err(|e| format!("Failed to run Gradle - {e}"))?;
-        if status.success() { Ok(()) } else { Err(FAILED.to_owned()) }
+        let mut command = self.command()?;
+        command.arg(CLEAN);
+        self.show(command, "")
     }
 
     /// 执行任务，结果由初始化脚本写入 `output`。`quiet` 时输出写入日志，失败原因从中提取。
@@ -162,20 +166,30 @@ impl Gradle {
         property.push(output);
         let mut command = self.command()?;
         command.arg("--init-script").arg(&script).arg(property).args(tasks);
+        if !quiet {
+            let variant = tasks.last().and_then(|task| task.split_once("wincAndroidApk-")).map_or("", |(_, variant)| variant);
+            return self.show(command, variant);
+        }
         let log = self.file("log");
-        if quiet {
-            // 不能用管道：Gradle 的守护进程可能一直占用它。
-            let file = File::create(&log).map_err(failed)?;
-            command.arg("--console=plain").stdin(Stdio::null()).stdout(file.try_clone().map_err(failed)?).stderr(file);
+        // 不能用管道：Gradle 的守护进程可能一直占用它。
+        let file = File::create(&log).map_err(failed)?;
+        command.arg("--console=plain").stdin(Stdio::null()).stdout(file.try_clone().map_err(failed)?).stderr(file);
+        if command.status().map_err(failed)?.success() {
+            return Ok(());
         }
-        match command.status().map_err(failed)? {
-            status if status.success() => Ok(()),
-            _ if quiet => {
-                let text = fs::read(&log).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).unwrap_or_default();
-                Err(format!("Gradle could not read the project.\n{}", failure(&text)))
-            }
-            _ => Err(FAILED.to_owned()),
+        let text = fs::read(&log).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).unwrap_or_default();
+        Err(format!("Gradle could not read the project.\n{}", failure(&text)))
+    }
+
+    /// 在终端中显示 Gradle 的输出，失败时把其中的错误整理成 Winc 能识别的格式。`variant` 是正在构建的变体。
+    fn show(&self, command: Command, variant: &str) -> Result<(), String> {
+        let (status, output) = output::run(command).map_err(|e| format!("Failed to run Gradle - {e}"))?;
+        if status.success() {
+            return Ok(());
         }
+        // Winc 在同一目录中查找相对路径。
+        let folder = std::env::current_dir().unwrap_or_else(|_| self.root.clone());
+        Err(format!("\n{}{FAILED}", problems::list(&output, &self.root, variant, &folder)))
     }
 
     /// 项目自带的 Gradle，没有时用 `PATH` 中的。

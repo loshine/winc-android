@@ -16,6 +16,8 @@ The first time, reading the variants may take a minute. If it is still being rea
 
 Once the app has started, Logcat opens in the same tab with `package:mine`, including the logs of an app that crashes at once. If Logcat already shows this device for the project, it is used instead of opening another. Turn off **Open Logcat after running** in the plugin settings if you do not want this.
 
+If the build fails, the errors are listed at the end of the output and in Winc's problems panel, where you can click them to go to the line. This covers Kotlin, Java, C/C++, resources, manifests and build scripts.
+
 App data is kept. If the installed app has a different signature or a newer version, you are asked before it is uninstalled. Dynamic feature modules are not installed yet.
 
 **Stop App** in the toolbar stops the app you last ran from Winc, on the device it ran on. **Android: Restart App**, **Android: Clear App Data** and **Android: Uninstall App** are in the project context menu and the command palette, and also apply to that app and device only. Restarting does not build or install again. You are asked before data is cleared or the app is uninstalled.
