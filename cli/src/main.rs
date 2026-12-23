@@ -89,6 +89,17 @@ mod tests {
         }
     }
 
+    /// 设备与变体由程序保存。让 Winc 也记住的话，命令不再询问，就无法重新选择。
+    #[test]
+    fn always_asks_for_selection() {
+        let plugin = crate::json::parse(include_str!("../../plugins/android/plugin.json")).unwrap();
+        let inputs = plugin.get("contributes").get("inputs").items();
+        for key in ["runDevice", "runVariant"] {
+            let input = inputs.iter().find(|input| input.get("key").as_str() == Some(key)).unwrap();
+            assert_eq!(input.get("remember").as_bool(), Some(false), "{key}");
+        }
+    }
+
     #[test]
     fn rejects_unknown_commands() {
         assert_eq!(run("--project", std::iter::empty()).unwrap_err(), "Unknown command: --project");

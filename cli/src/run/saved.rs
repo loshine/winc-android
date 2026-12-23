@@ -64,11 +64,11 @@ mod tests {
 
     #[test]
     fn restores_saved_values() {
-        let last = Launched { application_id: String::from("com.a"), device: String::from("avd:P") };
+        let last = Launched { application_id: String::from("com.a"), device: String::from("AVD:P") };
         let saved = Saved { device: String::from("d"), variant: String::from(":app:debug"), last: Some(last) };
         let restored = Saved::of(&json::parse(&saved.to_json().to_string()).unwrap());
         let last = restored.last.unwrap();
-        assert_eq!((&*restored.device, &*restored.variant, &*last.application_id, &*last.device), ("d", ":app:debug", "com.a", "avd:P"));
+        assert_eq!((&*restored.device, &*restored.variant, &*last.application_id, &*last.device), ("d", ":app:debug", "com.a", "AVD:P"));
         // 还没有运行过。
         assert!(Saved::of(&json::parse(r#"{"device":"d","variant":""}"#).unwrap()).last.is_none());
     }

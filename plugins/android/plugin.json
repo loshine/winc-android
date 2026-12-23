@@ -74,6 +74,7 @@
         "title": "%input.device%",
         "type": "choice",
         "required": false,
+        "remember": false,
         "discover": {
           "command": {
             "command": {
@@ -117,6 +118,7 @@
         "title": "%input.runVariant%",
         "type": "choice",
         "required": false,
+        "remember": false,
         "discover": {
           "command": {
             "command": {

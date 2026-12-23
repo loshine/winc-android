@@ -8,7 +8,7 @@ use crate::adb::{self, Adb};
 use crate::emulator::Avd;
 use crate::util::{file_name, regex};
 
-pub const AVD_PREFIX: &str = "avd:";
+pub const AVD_PREFIX: &str = "AVD:";
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum Source {
@@ -101,7 +101,7 @@ impl Device {
         }
     }
 
-    /// 用来记住所选设备的文字：虚拟设备为 `avd:名称`，其他设备为序列号，文件没有。
+    /// 用来记住所选设备的文字：虚拟设备为 `AVD:名称`，其他设备为序列号，文件没有。
     pub fn id(&self) -> Option<String> {
         self.avd.as_ref().map(|avd| format!("{AVD_PREFIX}{avd}")).or_else(|| self.serial().map(str::to_owned))
     }
@@ -200,8 +200,8 @@ mod tests {
         // 端口相同，但换了虚拟设备。
         let other = Device { source: Source::Serial(String::from("emulator-5554")), ..avd("Other") };
         assert!(!stopped.is_same(&other));
-        assert_eq!(running("emulator-5554").id().as_deref(), Some("avd:Pixel_9"));
-        assert!(running("emulator-5554").has_id("emulator-5554") && avd("Pixel_9").has_id("avd:Pixel_9"));
+        assert_eq!(running("emulator-5554").id().as_deref(), Some("AVD:Pixel_9"));
+        assert!(running("emulator-5554").has_id("emulator-5554") && avd("Pixel_9").has_id("AVD:Pixel_9"));
         assert!(!avd("Pixel_9").has_id("Pixel_9"));
     }
 }

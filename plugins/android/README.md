@@ -18,7 +18,7 @@ Click **Select Device** in the toolbar to choose where the app runs. An emulator
 
 Run **Android: Select Variant**, also in the project menu, to choose the module and variant for **Android: Run App**, building and configurations added with **Auto**. With **Auto**, the default variant of the first app module is used, preferably `:app`.
 
-Both choices are remembered for each project. Leave **Remember these values for this project** off in these dialogs, or you will not be asked again.
+Both choices are remembered for each project.
 
 The first time, reading the variants may take a minute. If it is still being read, or if Gradle failed, the list says so. Open it again a little later, or run **Android: Sync Project with Gradle Files** to see the messages of Gradle.
 
