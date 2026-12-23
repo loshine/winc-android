@@ -23,7 +23,7 @@ for target in macos-aarch64 macos-x86_64 linux-aarch64 linux-x86_64 windows-x86_
     gzip -9nc "$plugin/logcat/bin/logcat-$target" >"dist/logcat-$version-$target.gz"
 done
 (cd dist && shasum -a 256 ./*.gz | sed 's# \./# #') >"$plugin/logcat/checksums.txt"
-cp "$plugin/LICENSE-RUST-CRATES.txt" dist
+cp "$plugin"/LICENSE* dist
 winc plugin check "$plugin"
 
 cat <<EOF

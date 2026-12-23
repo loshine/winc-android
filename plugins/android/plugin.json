@@ -2,7 +2,7 @@
   "$schema": "https://winc.si/schema/plugin.schema.json",
   "manifestVersion": 1,
   "type": "declarative",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "id": "loshine.android",
   "name": "%plugin.name%",
   "version": "0.1.0",

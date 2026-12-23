@@ -85,4 +85,4 @@ The plugin asks to run `sh` (macOS, Linux) and `powershell` (Windows). They run 
 
 ## License
 
-MIT, see [LICENSE](LICENSE). Parts are ported from Android Studio and the IntelliJ Platform, see [LICENSE-THIRD-PARTY.md](LICENSE-THIRD-PARTY.md).
+Copyright 2026 Long Shuai (loshine). Licensed under the [Apache License 2.0](LICENSE). Parts are ported from Android Studio and the IntelliJ Platform, see [LICENSE-THIRD-PARTY.md](LICENSE-THIRD-PARTY.md).

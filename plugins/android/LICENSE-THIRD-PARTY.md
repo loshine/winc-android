@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-The Logcat in this plugin is an independent Rust implementation. Parts of it are derived from the projects below, which are licensed under the [Apache License 2.0](LICENSE-APACHE-2.0.txt).
+The Logcat in this plugin is an independent Rust implementation. Parts of it are derived from the projects below, which are licensed under the [Apache License 2.0](LICENSE).
 
 ## Android Studio (Android Open Source Project)
 

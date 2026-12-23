@@ -83,4 +83,4 @@ Winc 的插件不能绘制自己的面板，因此 Logcat 是终端里的全屏�
 
 ## 许可证
 
-MIT，见 [LICENSE](LICENSE)。部分内容移植自 Android Studio 与 IntelliJ Platform，见 [LICENSE-THIRD-PARTY.md](LICENSE-THIRD-PARTY.md)。
+Copyright 2026 Long Shuai (loshine)。以 [Apache License 2.0](LICENSE) 许可发布。部分内容移植自 Android Studio 与 IntelliJ Platform，见 [LICENSE-THIRD-PARTY.md](LICENSE-THIRD-PARTY.md)。

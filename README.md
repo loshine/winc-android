@@ -77,4 +77,4 @@ This tests and builds Logcat, writes the files to upload to `dist/` and updates 
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+Copyright 2026 Long Shuai (loshine). Licensed under the [Apache License 2.0](LICENSE). Parts are ported from Android Studio and the IntelliJ Platform, see [LICENSE-THIRD-PARTY.md](plugins/android/LICENSE-THIRD-PARTY.md).
