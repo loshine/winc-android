@@ -825,10 +825,10 @@
         }
       },
       {
-        "command": "loshine.android.recording",
+        "command": "loshine.android.logcat",
         "where": "toolbar",
-        "title": "%button.recording%",
-        "icon": "icons/recording.svg",
+        "title": "%button.logcat%",
+        "icon": "icons/logcat.svg",
         "when": {
           "projectFiles": [
             "*/src/main/AndroidManifest.xml",
@@ -839,7 +839,7 @@
       },
       {
         "command": "loshine.android.screenshot",
-        "where": "toolbar",
+        "where": "statusBar",
         "title": "%button.screenshot%",
         "icon": "icons/screenshot.svg",
         "when": {
@@ -851,10 +851,10 @@
         }
       },
       {
-        "command": "loshine.android.logcat",
-        "where": "toolbar",
-        "title": "%button.logcat%",
-        "icon": "icons/logcat.svg",
+        "command": "loshine.android.recording",
+        "where": "statusBar",
+        "title": "%button.recording%",
+        "icon": "icons/recording.svg",
         "when": {
           "projectFiles": [
             "*/src/main/AndroidManifest.xml",

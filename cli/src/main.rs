@@ -72,6 +72,17 @@ fn run(command: &str, args: impl Iterator<Item = String>) -> Result<String, Stri
 mod tests {
     use super::run;
 
+    /// Winc 忽略同一栏中多出的按钮，`winc plugin check` 不会指出。
+    #[test]
+    fn keeps_buttons_within_limit() {
+        let plugin = crate::json::parse(include_str!("../../plugins/android/plugin.json")).unwrap();
+        let buttons = plugin.get("contributes").get("buttons").items();
+        assert!(!buttons.is_empty());
+        for bar in ["toolbar", "statusBar", "tabBar"] {
+            assert!(buttons.iter().filter(|button| button.get("where").as_str() == Some(bar)).count() <= 4, "{bar}");
+        }
+    }
+
     #[test]
     fn rejects_unknown_commands() {
         assert_eq!(run("--project", std::iter::empty()).unwrap_err(), "Unknown command: --project");

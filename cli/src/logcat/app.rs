@@ -6,7 +6,6 @@ mod input;
 mod menus;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::fs::File;
 use std::io;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
@@ -184,7 +183,7 @@ pub struct App {
     /// 正在读取的设备。暂停后仍保留，设备断开或选择文件后为 `None`。
     connected: Option<Device>,
     /// 让运行应用的命令知道已经打开，见 [`opened`]。
-    opened: Option<File>,
+    opened: Option<opened::Mark>,
     paused: bool,
     rename_pending: bool,
 

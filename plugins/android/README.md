@@ -68,7 +68,7 @@ Everything else is in the toolbar on the left and in the context menu.
 
 ## Screenshots and Screen Recording
 
-Click **Screenshot** or **Record Screen** next to Logcat in the toolbar, or run **Android: Take Screenshot** or **Android: Record Screen**. Choose the options in the dialog and click **Run**. Logcat does not need to be open. With a single device connected, leave the device on **Auto**.
+Click **Screenshot** or **Record Screen** in the status bar, or run **Android: Take Screenshot** or **Android: Record Screen**. Choose the options in the dialog and click **Run**. Logcat does not need to be open. With a single device connected, leave the device on **Auto**.
 
 * **Screenshot** saves a PNG and opens it in your default image app. You can also only save it, or copy it to the clipboard without saving.
 * **Record Screen** shows the elapsed time in the terminal. Press `Enter` or `Ctrl+C` there to stop and save. Closing the terminal tab, quitting Winc or starting another recording does the same. The limit is 30 minutes on Android 14 and later, and 3 minutes before that. Emulators use their own recorder by default, which saves WebM and allows 30 minutes on any version. Everything else is saved as MP4.
@@ -100,7 +100,7 @@ Run **Android: Sync Project with Gradle Files** to read the app modules, variant
 Winc plugins cannot draw their own panels, so Logcat is a full-screen terminal program: dialogs are made of characters, and the font is the terminal's. Level and tag colors come from your Winc theme, so they differ from Android Studio's defaults. Also:
 
 * No split panels. Use Winc's terminal splits.
-* The screenshot and recording buttons are in Winc's toolbar instead of in Logcat.
+* The screenshot and recording buttons are in Winc's status bar instead of in Logcat.
 * The recording time is shown in the terminal instead of in a dialog with a stop button, because Winc dialogs cannot update their contents.
 * Winc dialogs cannot show images, so screenshots have no preview window. Rotate or annotate them in the image app that opens them. They cannot be framed or clipped to the display shape.
 * No stack trace retracing with ProGuard/R8 mappings.
