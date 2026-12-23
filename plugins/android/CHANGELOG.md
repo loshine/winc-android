@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 * Screenshots and screen recording, next to Logcat in the toolbar. Options are chosen in a Winc dialog, with the same defaults as Android Studio. The terminal shows the recording time while recording.
 * Toolbar menus in Logcat stay next to their button in small windows.
