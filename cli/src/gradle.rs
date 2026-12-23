@@ -21,6 +21,8 @@ use crate::util::{data_folder, file_name, hash, spawn, walk, write_atomically};
 
 const SCRIPT: &str = include_str!("gradle/model.init.gradle");
 const TASK: &str = "wincAndroidModel";
+/// 不带路径，在每个有这个任务的模块中执行。
+const CLEAN: &str = "clean";
 const DEPTH: usize = 8;
 /// 存放构建逻辑的目录，其中的源码也会影响变体。
 const BUILD_LOGIC: [&str; 2] = ["buildSrc", "build-logic"];
@@ -117,7 +119,7 @@ impl Gradle {
         // 上次可能没有正常结束。
         let _ = fs::remove_dir_all(&output);
         fs::create_dir_all(&output).map_err(failed)?;
-        let result = self.run(TASK, &output, quiet).and_then(|()| read_modules(&output).map_err(failed));
+        let result = self.run(&[TASK], &output, quiet).and_then(|()| read_modules(&output).map_err(failed));
         if let Err(e) = fs::remove_dir_all(&output) {
             crate::log::warn(format_args!("Failed to delete {}", output.display()), e);
         }
@@ -127,21 +129,29 @@ impl Gradle {
         Ok(parse(&modules))
     }
 
-    /// 构建变体并在终端中显示 Gradle 的输出，返回 APK 所在的目录。
-    pub fn build(&self, id: &str) -> Result<PathBuf, String> {
+    /// 构建变体并在终端中显示 Gradle 的输出，返回 APK 所在的目录。`clean` 表示先删除所有模块的构建结果。
+    pub fn build(&self, id: &str, clean: bool) -> Result<PathBuf, String> {
         let failed = |e: std::io::Error| format!("Failed to build the app - {e}");
         let (module, name) = id.rsplit_once(':').ok_or_else(|| format!("Unknown variant: {id}"))?;
         let task = format!("{module}:wincAndroidApk-{name}");
         // 目录固定，同时构建时各变体写各自的文件。
         let output = self.folder.join(format!("{}.apk", self.key));
         fs::create_dir_all(&output).map_err(failed)?;
-        self.run(&task, &output, false)?;
+        // 在同一次执行中，Gradle 按给出的顺序先清理再构建，并行执行时也一样。
+        let tasks = [CLEAN, &task];
+        self.run(&tasks[usize::from(!clean)..], &output, false)?;
         let module = if module.is_empty() { String::from("root") } else { module[1..].replace(':', ".") };
         fs::read_to_string(output.join(format!("{module}-{name}.apk.txt"))).map(PathBuf::from).map_err(failed)
     }
 
+    /// 删除所有模块的构建结果，在终端中显示 Gradle 的输出。不用初始化脚本，因此不限 Android Gradle 插件的版本。
+    pub fn clean(&self) -> Result<(), String> {
+        let status = self.command()?.arg(CLEAN).status().map_err(|e| format!("Failed to run Gradle - {e}"))?;
+        if status.success() { Ok(()) } else { Err(FAILED.to_owned()) }
+    }
+
     /// 执行任务，结果由初始化脚本写入 `output`。`quiet` 时输出写入日志，失败原因从中提取。
-    fn run(&self, task: &str, output: &Path, quiet: bool) -> Result<(), String> {
+    fn run(&self, tasks: &[&str], output: &Path, quiet: bool) -> Result<(), String> {
         let failed = |e: std::io::Error| format!("Failed to run Gradle - {e}");
         // 路径与内容都不变，Gradle 才能重复使用配置缓存。
         let script = self.folder.join("model.init.gradle");
@@ -151,7 +161,7 @@ impl Gradle {
         let mut property = std::ffi::OsString::from("-Dwinc.android.model=");
         property.push(output);
         let mut command = self.command()?;
-        command.arg("--init-script").arg(&script).arg(property).arg(task);
+        command.arg("--init-script").arg(&script).arg(property).args(tasks);
         let log = self.file("log");
         if quiet {
             // 不能用管道：Gradle 的守护进程可能一直占用它。
@@ -164,7 +174,7 @@ impl Gradle {
                 let text = fs::read(&log).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).unwrap_or_default();
                 Err(format!("Gradle could not read the project.\n{}", failure(&text)))
             }
-            _ => Err(String::from("Gradle failed. See the messages above.")),
+            _ => Err(FAILED.to_owned()),
         }
     }
 
@@ -290,6 +300,7 @@ fn summary(message: &str) -> String {
     if line.chars().count() > MAX { line.chars().take(MAX).chain(['…']).collect() } else { line.to_owned() }
 }
 
+const FAILED: &str = "Gradle failed. See the messages above.";
 pub const NO_MODULES: &str = "The project has no Android app modules.";
 
 pub fn find(context: &Context) -> Result<Gradle, String> {

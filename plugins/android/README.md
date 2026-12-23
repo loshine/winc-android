@@ -20,6 +20,8 @@ App data is kept. If the installed app has a different signature or a newer vers
 
 **Stop App** in the toolbar stops the app you last ran from Winc, on the device it ran on. **Android: Restart App**, **Android: Clear App Data** and **Android: Uninstall App** are in the project context menu and the command palette, and also apply to that app and device only. Restarting does not build or install again. You are asked before data is cleared or the app is uninstalled.
 
+**Android: Build App** builds the variant that **Run** uses without installing it, and shows where the APK is. **Android: Clean Project** deletes the build output of all modules, and **Android: Rebuild App** does both. They are in the same menus and need no device.
+
 ## Opening Logcat
 
 Click **Logcat** in the toolbar, choose it from the project context menu, or run **Android: Open Logcat**. It opens in a terminal tab. Open it again to view another log side by side.

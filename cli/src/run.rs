@@ -1,6 +1,7 @@
 //! 构建、安装并启动应用。在终端中运行，直接显示进度。
 
 mod apk;
+pub mod build;
 pub mod control;
 mod installer;
 mod saved;
@@ -38,7 +39,7 @@ pub fn run(context: &Context) -> Result<String, String> {
     let target = Target::prepare(context, adb, &selection.device)?;
     let variant = choose_variant(&gradle, &selection.variant)?;
     say(&format!("Building {variant}"));
-    let folder = gradle.build(&variant)?;
+    let folder = gradle.build(&variant, false)?;
     let device = target.wait(adb)?;
     let app = apk::read(&folder, &device.abis)?;
     installer::install(adb, &device, &app)?;

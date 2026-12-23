@@ -428,6 +428,114 @@
         "in": "terminal"
       },
       {
+        "id": "build",
+        "title": "%command.build%",
+        "shell": false,
+        "command": {
+          "default": "sh",
+          "windows": "powershell"
+        },
+        "args": {
+          "default": [
+            "${plugin:dir}/launcher/launch.sh",
+            "${plugin:dir}/launcher/checksums.txt",
+            "build",
+            "--project",
+            "${project:root}",
+            "--sdk",
+            "${setting:sdkPath}"
+          ],
+          "windows": [
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            "${plugin:dir}/launcher/launch.ps1",
+            "${plugin:dir}/launcher/checksums.txt",
+            "build",
+            "--project",
+            "${project:root}",
+            "--sdk",
+            "${setting:sdkPath}"
+          ]
+        },
+        "cwd": "${project:root}",
+        "save": "all",
+        "in": "terminal"
+      },
+      {
+        "id": "rebuild",
+        "title": "%command.rebuild%",
+        "shell": false,
+        "command": {
+          "default": "sh",
+          "windows": "powershell"
+        },
+        "args": {
+          "default": [
+            "${plugin:dir}/launcher/launch.sh",
+            "${plugin:dir}/launcher/checksums.txt",
+            "rebuild",
+            "--project",
+            "${project:root}",
+            "--sdk",
+            "${setting:sdkPath}"
+          ],
+          "windows": [
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            "${plugin:dir}/launcher/launch.ps1",
+            "${plugin:dir}/launcher/checksums.txt",
+            "rebuild",
+            "--project",
+            "${project:root}",
+            "--sdk",
+            "${setting:sdkPath}"
+          ]
+        },
+        "cwd": "${project:root}",
+        "save": "all",
+        "in": "terminal"
+      },
+      {
+        "id": "clean",
+        "title": "%command.clean%",
+        "shell": false,
+        "command": {
+          "default": "sh",
+          "windows": "powershell"
+        },
+        "args": {
+          "default": [
+            "${plugin:dir}/launcher/launch.sh",
+            "${plugin:dir}/launcher/checksums.txt",
+            "clean",
+            "--project",
+            "${project:root}",
+            "--sdk",
+            "${setting:sdkPath}"
+          ],
+          "windows": [
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            "${plugin:dir}/launcher/launch.ps1",
+            "${plugin:dir}/launcher/checksums.txt",
+            "clean",
+            "--project",
+            "${project:root}",
+            "--sdk",
+            "${setting:sdkPath}"
+          ]
+        },
+        "cwd": "${project:root}",
+        "save": "all",
+        "in": "terminal"
+      },
+      {
         "id": "stop",
         "title": "%command.stop%",
         "shell": false,
@@ -866,6 +974,48 @@
     ],
     "menus": [
       {
+        "command": "loshine.android.build",
+        "where": [
+          "project"
+        ],
+        "icon": "winc:hammer",
+        "when": {
+          "projectFiles": [
+            "*/src/main/AndroidManifest.xml",
+            "src/main/AndroidManifest.xml",
+            "local.properties"
+          ]
+        }
+      },
+      {
+        "command": "loshine.android.rebuild",
+        "where": [
+          "project"
+        ],
+        "icon": "winc:build",
+        "when": {
+          "projectFiles": [
+            "*/src/main/AndroidManifest.xml",
+            "src/main/AndroidManifest.xml",
+            "local.properties"
+          ]
+        }
+      },
+      {
+        "command": "loshine.android.clean",
+        "where": [
+          "project"
+        ],
+        "icon": "winc:clean",
+        "when": {
+          "projectFiles": [
+            "*/src/main/AndroidManifest.xml",
+            "src/main/AndroidManifest.xml",
+            "local.properties"
+          ]
+        }
+      },
+      {
         "command": "loshine.android.restart",
         "where": [
           "project"
@@ -884,7 +1034,7 @@
         "where": [
           "project"
         ],
-        "icon": "winc:clean",
+        "icon": "winc:database",
         "when": {
           "projectFiles": [
             "*/src/main/AndroidManifest.xml",

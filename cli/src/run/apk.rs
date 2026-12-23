@@ -13,14 +13,25 @@ pub struct Apk {
 
 /// 读取 Android Gradle 插件写在 APK 旁边的说明。`abis` 是设备支持的架构，优先的在前。
 pub fn read(folder: &Path, abis: &[String]) -> Result<Apk, String> {
-    let file = folder.join("output-metadata.json");
-    let failed = |e: String| format!("Failed to read {} - {e}", file.display());
-    let text = fs::read_to_string(&file).map_err(|e| failed(e.to_string()))?;
-    let metadata = json::parse(&text).map_err(|e| failed(e.to_string()))?;
-    let id = metadata.get("applicationId").as_str().ok_or_else(|| failed(String::from("it has no applicationId")))?;
+    let metadata = metadata(folder)?;
+    let id = metadata.get("applicationId").as_str().ok_or_else(|| format!("The app in {} has no application ID.", folder.display()))?;
     let output = choose(metadata.get("elements").items(), abis)
         .ok_or_else(|| format!("The app has no APK for the processor of this device ({}).", abis.join(", ")))?;
     Ok(Apk { application_id: id.to_owned(), file: folder.join(output) })
+}
+
+/// 构建出的全部 APK，拆分时有多个。
+pub fn files(folder: &Path) -> Result<Vec<PathBuf>, String> {
+    let metadata = metadata(folder)?;
+    let names = metadata.get("elements").items().iter().filter_map(|element| element.get("outputFile").as_str());
+    Ok(names.map(|name| folder.join(name)).collect())
+}
+
+fn metadata(folder: &Path) -> Result<Value, String> {
+    let file = folder.join("output-metadata.json");
+    let failed = |e: String| format!("Failed to read {} - {e}", file.display());
+    let text = fs::read_to_string(&file).map_err(|e| failed(e.to_string()))?;
+    json::parse(&text).map_err(|e| failed(e.to_string()))
 }
 
 /// 按架构拆分时选最合适的一个，没有时用包含所有架构的。
