@@ -1156,6 +1156,53 @@
         "in": "terminal"
       }
     ],
+    "dialogs": [
+      {
+        "id": "run-configuration",
+        "title": "%command.add-run-configuration%",
+        "fields": [
+          "runVariant",
+          {
+            "title": "%dialog.refresh%",
+            "description": "%dialog.refresh.description%",
+            "label": "%dialog.refresh.label%",
+            "command": "loshine.android.sync"
+          },
+          "launchTarget",
+          "launchFlags",
+          "installFlags"
+        ],
+        "footer": {
+          "right": [
+            {
+              "title": "%dialog.add%",
+              "command": "loshine.android.add-run-configuration"
+            }
+          ]
+        }
+      },
+      {
+        "id": "variant",
+        "title": "%command.select-variant%",
+        "fields": [
+          "runVariant",
+          {
+            "title": "%dialog.refresh%",
+            "description": "%dialog.refresh.description%",
+            "label": "%dialog.refresh.label%",
+            "command": "loshine.android.sync"
+          }
+        ],
+        "footer": {
+          "right": [
+            {
+              "title": "%dialog.select%",
+              "command": "loshine.android.select-variant"
+            }
+          ]
+        }
+      }
+    ],
     "buttons": [
       {
         "command": "loshine.android.select-device",
@@ -1225,7 +1272,7 @@
     ],
     "menus": [
       {
-        "command": "loshine.android.add-run-configuration",
+        "command": "dialog:loshine.android.run-configuration",
         "where": [
           "project"
         ],
@@ -1239,7 +1286,7 @@
         }
       },
       {
-        "command": "loshine.android.select-variant",
+        "command": "dialog:loshine.android.variant",
         "where": [
           "project"
         ],

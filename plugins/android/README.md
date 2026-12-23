@@ -8,7 +8,7 @@ The plugin is being built one feature at a time. For now it runs apps, and provi
 
 ## Running your app
 
-Run **Android: Add Run Configuration** once, from the command palette or the project menu (click the project name), and choose a variant. It is added to `.winc/run.json` in the project. Then choose it in the run menu of Winc's terminal panel and click the run button, or press `⌃R` (`Shift+F10` on Windows and Linux). Add more variants to switch between them in the menu. The app is built with the project's own Gradle, installed and started.
+Click the project name and choose **Android: Add Run Configuration** in the **Android** submenu once, then choose a variant. It is added to `.winc/run.json` in the project. Then choose it in the run menu of Winc's terminal panel and click the run button, or press `⌃R` (`Shift+F10` on Windows and Linux). Add more variants to switch between them in the menu. The app is built with the project's own Gradle, installed and started.
 
 The configuration contains the location of the plugin and the plugin settings on this computer, so do not commit it. Add it again after changing the settings or if the plugin was moved. Everything else in the file is kept. Winc's stop button ends the build or closes Logcat, but does not stop the app on the device.
 
@@ -26,11 +26,11 @@ Click **Select Device** in the toolbar to choose where the app runs. An emulator
 
 Choose **All connected devices** to run on every connected device and running emulator at the same time. The app is built once. If it cannot be started on one device, it is still started on the others, and the failures are listed at the end. Logcat shows one device at a time; switch in its device menu.
 
-Run **Android: Select Variant**, also in the project menu, to choose the module and variant for **Android: Run App**, building and configurations added with **Auto**. With **Auto**, the default variant of the first app module is used, preferably `:app`.
+Run **Android: Select Variant**, also in the project menu (click the project name), to choose the module and variant for **Android: Run App**, building and configurations added with **Auto**. With **Auto**, the default variant of the first app module is used, preferably `:app`.
 
 Both choices are remembered for each project.
 
-The variants are read from Gradle the first time, which may take a minute, and kept from then on. When you have added or changed variants, or switched branches, click **Sync Project with Gradle Files** in the toolbar to read them again. If the build scripts changed since the last sync, the list says so, but can still be used.
+The variants are read from Gradle the first time, which may take a minute, and kept from then on. When you have added or changed variants, or switched branches, click **Refresh** in the dialog, or **Sync Project with Gradle Files** in the toolbar, to read them again. Winc closes the dialog; open it again when the terminal says it is done. The dialogs opened from the command palette do not have this button. If the build scripts changed since the last sync, the list says so, but can still be used.
 
 Once the app has started, Logcat opens in the same tab with `package:mine`, including the logs of an app that crashes at once. If Logcat already shows this device for the project, it is used instead of opening another. Turn off **Open Logcat after running** in the plugin settings if you do not want this.
 
