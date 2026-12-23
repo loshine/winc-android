@@ -4,22 +4,20 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
 use crate::adb::find_program;
-use crate::sdk::path_folders;
+use crate::shell::Environment;
 use crate::util::{env, home};
 
-/// 需要为 Gradle 设置的 `JAVA_HOME`。环境中已有可用的 Java，或者找不到时为 `None`。
-///
-/// 从桌面启动的 Winc 可能没有终端中的环境变量，这时使用 Android Studio 自带的 Java。
-pub fn home_for_gradle() -> Option<PathBuf> {
+/// 需要为 Gradle 设置的 `JAVA_HOME`，即 Android Studio 自带的 Java。环境中已有可用的 Java，或者找不到时为 `None`。
+pub fn home_for_gradle(environment: &Environment) -> Option<PathBuf> {
     let is_home = |folder: &PathBuf| find_program("java", [folder.join("bin")]).is_some();
-    if env("JAVA_HOME").map(PathBuf::from).is_some_and(|folder| is_home(&folder)) || on_path() {
+    if environment.get("JAVA_HOME").map(PathBuf::from).is_some_and(|folder| is_home(&folder)) || on_path(environment) {
         return None;
     }
     studio_folders().into_iter().find(is_home)
 }
 
-fn on_path() -> bool {
-    let Some(java) = find_program("java", path_folders()) else { return false };
+fn on_path(environment: &Environment) -> bool {
+    let Some(java) = find_program("java", environment.path_folders()) else { return false };
     if !cfg!(target_os = "macos") || !java.starts_with("/usr/bin") {
         return true;
     }

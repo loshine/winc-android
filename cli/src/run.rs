@@ -27,7 +27,8 @@ pub fn run(context: &Context) -> Result<String, String> {
     let selection = if context.option("--select") == "true" {
         Saved::update(&gradle, |saved| {
             context.option("--device").clone_into(&mut saved.device);
-            context.option("--variant").clone_into(&mut saved.variant);
+            let variant = context.option("--variant");
+            if variant == gradle::AUTO { "" } else { variant }.clone_into(&mut saved.variant);
         })
     } else {
         Saved::load(&gradle)

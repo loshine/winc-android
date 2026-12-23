@@ -20,6 +20,7 @@ mod process;
 mod project;
 mod run;
 mod sdk;
+mod shell;
 mod ui;
 mod util;
 
@@ -61,6 +62,7 @@ fn run(command: &str, args: impl Iterator<Item = String>) -> Result<String, Stri
         "clear-data" => run::control::clear_data(&context),
         "screenshot" => capture::screenshot(&context),
         "recording" => capture::recording(),
+        shell::PRINT => shell::print(),
         capture::RECORDER => capture::recorder(&context),
         _ => Err(format!("Unknown command: {command}")),
     }

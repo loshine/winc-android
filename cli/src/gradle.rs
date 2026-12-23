@@ -7,14 +7,17 @@ use std::fs::{self, File};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::{Arc, mpsc};
+use std::time::Duration;
 
 use crate::adb::find_program;
 use crate::context::Context;
 use crate::java;
 use crate::json::{self, Value};
 use crate::process::spawn_detached;
-use crate::sdk::{self, path_folders};
-use crate::util::{data_folder, env, file_name, hash, walk, write_atomically};
+use crate::sdk;
+use crate::shell::Environment;
+use crate::util::{data_folder, file_name, hash, spawn, walk, write_atomically};
 
 const SCRIPT: &str = include_str!("gradle/model.init.gradle");
 const TASK: &str = "wincAndroidModel";
@@ -64,9 +67,18 @@ impl Gradle {
         self.folder.join(format!("{}.{extension}", self.key))
     }
 
+    fn saved(&self) -> Option<Value> {
+        json::parse(&fs::read_to_string(self.file("json")).ok()?).ok()
+    }
+
+    /// 上次读取的结果，不论构建脚本是否有变化，没有读取过时为空。
+    fn last(&self) -> Vec<Variant> {
+        self.saved().map(|saved| parse(saved.get("modules"))).unwrap_or_default()
+    }
+
     /// 上次读取的结果，构建脚本有变化时为 `None`。
     pub fn cached(&self) -> Option<Vec<Variant>> {
-        let saved = json::parse(&fs::read_to_string(self.file("json")).ok()?).ok()?;
+        let saved = self.saved()?;
         (saved.get("fingerprint").as_str() == Some(&self.fingerprint())).then(|| parse(saved.get("modules")))
     }
 
@@ -158,9 +170,10 @@ impl Gradle {
 
     /// 项目自带的 Gradle，没有时用 `PATH` 中的。
     fn command(&self) -> Result<Command, String> {
+        let environment = Environment::of_folder(&self.root);
         let wrapper = self.root.join(if cfg!(windows) { "gradlew.bat" } else { "gradlew" });
         let mut command = if !wrapper.is_file() {
-            let folders = path_folders();
+            let folders = environment.path_folders();
             let batch = || folders.iter().map(|folder| folder.join("gradle.bat")).find(|file| cfg!(windows) && file.is_file());
             let program = find_program("gradle", folders.clone()).or_else(batch);
             Command::new(program.ok_or_else(|| format!("{} was not found in {}", file_name(&wrapper), self.root.display()))?)
@@ -172,12 +185,12 @@ impl Gradle {
             command.arg(wrapper);
             command
         };
-        command.current_dir(&self.root);
-        if let Some(java) = java::home_for_gradle() {
+        command.current_dir(&self.root).envs(environment.variables());
+        if let Some(java) = java::home_for_gradle(&environment) {
             command.env("JAVA_HOME", java);
         }
-        // 项目的 local.properties 优先于环境变量。从桌面启动的 Winc 可能没有这些变量。
-        if (self.sdk.is_some() || (env("ANDROID_HOME").is_none() && env("ANDROID_SDK_ROOT").is_none()))
+        // 项目的 local.properties 优先于环境变量。
+        if (self.sdk.is_some() || (environment.get("ANDROID_HOME").is_none() && environment.get("ANDROID_SDK_ROOT").is_none()))
             && let Some(sdk) = sdk::folders(self.sdk.as_deref(), &self.root).into_iter().find(|folder| folder.is_dir())
         {
             // 两个变量不一致时 Android Gradle 插件会报错。
@@ -236,17 +249,45 @@ pub fn sync(context: &Context) -> Result<String, String> {
 
 /// 子命令 `variants`：每行一个变体，依次为 [`Variant::id`]、制表符与名称，模块默认的变体在前。
 ///
-/// 供 Winc 的对话框使用，它等待的时间可能有限，见 [`Gradle::load`]。
+/// 供 Winc 的对话框使用。查找失败时它只显示“未找到”，因此原因也作为一行列出，值为 [`AUTO`]。
+/// 读取较慢时先列出上次的结果，由 [`Gradle::load`] 启动的进程继续读取。
 pub fn variants(context: &Context) -> Result<String, String> {
-    let gradle = find(context)?;
-    let variants = gradle.load()?;
-    if variants.is_empty() {
-        return Err(NO_MODULES.to_owned());
-    }
+    let gradle = match find(context) {
+        Ok(gradle) => Arc::new(gradle),
+        Err(message) => return Ok(note(&message)),
+    };
+    let (sender, receiver) = mpsc::channel();
+    let loading = gradle.clone();
+    spawn("variants", move || drop(sender.send(loading.load())));
+    let (variants, note) = match receiver.recv_timeout(MAX_WAIT) {
+        Ok(Ok(variants)) if variants.is_empty() => (variants, note(NO_MODULES)),
+        Ok(Ok(variants)) => (variants, String::new()),
+        Ok(Err(message)) => (gradle.last(), note(&format!("Gradle failed, click Run to see why: {}", summary(&message)))),
+        Err(_) => (gradle.last(), note("Still reading the project, open this list again in a while")),
+    };
     let line = |variant: &Variant| {
         format!("{}\t{} · {} · {}\n", variant.id(), gradle.title(&variant.module), variant.name, variant.application_id)
     };
-    Ok(variants.iter().map(line).collect())
+    Ok(note + &variants.iter().map(line).collect::<String>())
+}
+
+/// 对话框打开列表后最多等待的时间。
+const MAX_WAIT: Duration = Duration::from_secs(8);
+
+/// 列表中说明行的值，选中时与没有选择相同。
+pub const AUTO: &str = ":";
+
+fn note(text: &str) -> String {
+    format!("{AUTO}\t⚠ {text}\n")
+}
+
+/// 失败原因中最具体的一行，即嵌套最深的一条。
+fn summary(message: &str) -> String {
+    const MAX: usize = 120;
+    let lines = || message.lines().map(str::trim).filter(|line| !line.is_empty());
+    let line = lines().rfind(|line| line.starts_with("> ")).or_else(|| lines().next_back()).unwrap_or_default();
+    let line = line.trim_start_matches("> ");
+    if line.chars().count() > MAX { line.chars().take(MAX).chain(['…']).collect() } else { line.to_owned() }
 }
 
 pub const NO_MODULES: &str = "The project has no Android app modules.";
@@ -349,6 +390,14 @@ mod tests {
         assert_eq!(failure(output), "Plugin was not found.\n- Core");
         assert_eq!(failure("a\n\nERROR: JAVA_HOME is not set\n"), "a\nERROR: JAVA_HOME is not set");
         assert_eq!(failure(""), "");
+    }
+
+    #[test]
+    fn summarizes_failures() {
+        let message = "Gradle could not read the project.\nA problem occurred configuring project ':a'.\n> Could not resolve all\n   > Cannot find a Java installation\n  detail";
+        assert_eq!(summary(message), "Cannot find a Java installation");
+        assert_eq!(summary("a\nERROR: JAVA_HOME is not set\n"), "ERROR: JAVA_HOME is not set");
+        assert_eq!(summary(&"长".repeat(200)).chars().count(), 121);
     }
 
     #[test]

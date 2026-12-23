@@ -12,7 +12,7 @@ Click **Run** in the toolbar, or run **Android: Run App**. The app is built with
 
 Click **Select Device & Variant** next to it to choose where and what to run. An emulator that is not running is started first. Your choice is remembered for each project, and **Run** uses it from then on. Leave **Remember these values for this project** off in this dialog, or the button will run without asking. With **Auto**, the app runs on the only connected device, or on the only emulator if none is connected, and the default variant of the first app module is used, preferably `:app`.
 
-The first time, reading the variants may take a minute. If the list is still empty, open it again a little later.
+The first time, reading the variants may take a minute. If it is still being read, or if Gradle failed, the list says so. Open it again a little later, or click **Run** to see the messages of Gradle.
 
 Once the app has started, Logcat opens in the same tab with `package:mine`, including the logs of an app that crashes at once. If Logcat already shows this device for the project, it is used instead of opening another. Turn off **Open Logcat after running** in the plugin settings if you do not want this.
 
@@ -113,7 +113,7 @@ The plugin asks to run `sh` (macOS, Linux) and `powershell` (Windows). They run 
 
 * `adb` to list devices and read logs and processes. It clears logs, takes screenshots, records the screen, or installs, starts, stops, kills, crashes, clears or uninstalls an app, only when you choose that action. Recording changes the device's "Show taps" setting to match your choice and restores it afterwards. The recording is stored on the device until it has been copied to your computer.
 * `emulator` from the Android SDK, only when you choose an emulator to start. Its output is saved in the plugin's data folder, to show why it failed to start.
-* The project's `gradlew`, or `gradle` if there is none, only when you run an app or sync the project. Like in Android Studio, this runs the build scripts of the project. If no Java is found, the one in Android Studio is used.
+* The project's `gradlew`, or `gradle` if there is none, only when you run an app or sync the project. Like in Android Studio, this runs the build scripts of the project. On macOS and Linux it gets the environment of your login shell, started once in the project folder, so it uses the same Java as in a terminal, also with tools such as mise. If there is no Java, the one in Android Studio is used.
 * `winc` to open source files and exported logs.
 * The system's open command to open links from the log in your browser, and to open screenshots and recordings or show them in their folder.
 * The system's clipboard command to copy screenshots: `osascript` on macOS, `powershell` on Windows, and `wl-copy` or `xclip` on Linux, which you need to install.
