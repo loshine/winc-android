@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use crate::adb::{self, Adb};
 use crate::context::Context;
-use crate::device::{AVD_PREFIX, Device, avd_title};
-use crate::device_list::{is_listed, running, serials};
+use crate::device::{AVD_PREFIX, Device, avd_title, is_local_emulator};
+use crate::device_list::{READY, distinct, explain, is_listed, running, serials, states};
 use crate::emulator;
 
 use super::say;
@@ -41,21 +41,35 @@ pub struct ReadyDevice {
     pub sdk: i32,
     /// 支持的处理器架构，优先的在前。
     pub abis: Vec<String>,
+    /// 安装到哪个用户，之后的操作也只针对它，不影响工作资料等。系统不区分用户时为空。
+    pub user: Option<u32>,
 }
 
-/// 已连接的设备，不启动模拟器。`id` 见 [`Device::id`]。
-pub fn connected(adb: &Adb, id: &str) -> Result<ReadyDevice, String> {
+/// 已连接的设备，不启动模拟器。`id` 见 [`Device::id`]，`user` 为空时是当前用户。
+pub fn connected(adb: &Adb, id: &str, user: Option<u32>) -> Result<ReadyDevice, String> {
     let serial = match id.strip_prefix(AVD_PREFIX) {
         Some(avd) => running(adb, avd).ok_or_else(|| format!("{} is not running.", avd_title(avd)))?,
         None => serials(adb)?.into_iter().find(|serial| serial == id).ok_or_else(|| format!("{id} is not connected."))?,
     };
-    ReadyDevice::query(adb, serial)
+    ReadyDevice::query(adb, serial, user)
 }
 
 impl ReadyDevice {
-    fn query(adb: &Adb, serial: String) -> Result<Self, String> {
+    fn query(adb: &Adb, serial: String, user: Option<u32>) -> Result<Self, String> {
         let device = Device::query(adb, &serial, TIMEOUT).map_err(|e| format!("{serial} is not available - {e}"))?;
-        Ok(Self { id: device.id().unwrap_or_default(), sdk: device.sdk(), name: device.name, abis: device.abis, serial })
+        let id = device.id().unwrap_or_default();
+        let mut ready = Self { id, sdk: device.sdk(), name: device.name, abis: device.abis, user: None, serial };
+        if ready.sdk >= NOUGAT {
+            // 记住具体的用户，之后切换用户也不受影响。
+            ready.user = Some(user.map_or_else(|| ready.current_user(adb), Ok)?);
+        }
+        Ok(ready)
+    }
+
+    fn current_user(&self, adb: &Adb) -> Result<u32, String> {
+        let failed = |e: String| format!("The current user of {} is unknown - {e}", self.name);
+        let output = self.shell(adb, "am get-current-user").map_err(|e| failed(e.to_string()))?;
+        output.trim().parse().map_err(|_| failed(output.trim().to_owned()))
     }
 
     /// 由设备的 shell 执行。
@@ -63,21 +77,17 @@ impl ReadyDevice {
         adb.run(COMMAND_TIMEOUT, &["-s", &self.serial, "shell", command])
     }
 
-    /// `adb install` 与 `adb uninstall` 的参数，只针对当前用户，不影响工作资料等。更旧的系统不区分。
-    pub fn user_args(&self) -> &'static [&'static str] {
-        if self.sdk >= NOUGAT { &["--user", "current"] } else { &[] }
+    /// 指定 [`Self::user`] 的参数，前面有空格，用于 [`Self::shell`] 执行的命令。
+    pub fn shell_user(&self) -> String {
+        self.user.map(|user| format!(" --user {user}")).unwrap_or_default()
     }
 
-    /// 同 [`Self::user_args`]，用于 [`Self::shell`] 执行的命令。较旧的 `pm` 只接受数字，不接受 `current`。
-    pub fn shell_user(&self) -> &'static str {
-        if self.sdk >= NOUGAT { " --user $(am get-current-user)" } else { "" }
-    }
-
-    /// 卸载应用，连同数据一起删除，失败时返回原因。`everyone` 表示为所有用户卸载，否则只为当前用户。
+    /// 卸载应用，连同数据一起删除，失败时返回原因。`everyone` 表示为所有用户卸载，否则只为 [`Self::user`]。
     pub fn uninstall(&self, adb: &Adb, id: &str, everyone: bool) -> Result<(), String> {
         let mut args = vec!["-s", &self.serial, "uninstall"];
-        if !everyone {
-            args.extend(self.user_args());
+        let user = self.user.filter(|_| !everyone).map(|user| user.to_string());
+        if let Some(user) = &user {
+            args.extend(["--user", user]);
         }
         args.push(id);
         let output = adb.run(COMMAND_TIMEOUT, &args).map_err(|e| e.to_string())?;
@@ -89,17 +99,23 @@ impl ReadyDevice {
 impl Target {
     /// `id` 见 [`Device::id`]，也可以是 [`ALL`]，为空时自动决定。未启动的模拟器在这里开始启动，不等待。
     pub fn prepare(context: &Context, adb: &Adb, id: &str) -> Result<Vec<Self>, String> {
-        let connected = serials(adb)?;
+        let (connected, others): (Vec<_>, Vec<_>) = states(adb)?.into_iter().partition(|(_, state)| state == READY);
+        let connected: Vec<_> = connected.into_iter().map(|(serial, _)| serial).collect();
         if id != ALL {
-            return Self::one(context, adb, id, connected).map(|target| vec![target]);
+            return Self::one(context, adb, id, connected, others).map(|target| vec![target]);
         }
         if connected.is_empty() {
-            return Err(format!("No connected devices. Connect a device or start an emulator. {SELECT}"));
+            let reasons: String = others.iter().map(|(serial, state)| format!("\n  {}", explain(serial, state))).collect();
+            return Err(format!("No connected devices. Connect a device or start an emulator. {SELECT}{reasons}"));
         }
-        Ok(connected.into_iter().map(Self::Serial).collect())
+        for (serial, state) in &others {
+            say(&format!("Skipping a device: {}", explain(serial, state)));
+        }
+        Ok(distinct(adb, connected).into_iter().map(Self::Serial).collect())
     }
 
-    fn one(context: &Context, adb: &Adb, id: &str, connected: Vec<String>) -> Result<Self, String> {
+    /// `others` 是还不能使用的设备与它们的状态。
+    fn one(context: &Context, adb: &Adb, id: &str, connected: Vec<String>, others: Vec<(String, String)>) -> Result<Self, String> {
         if let Some(avd) = id.strip_prefix(AVD_PREFIX) {
             return match running(adb, avd) {
                 Some(serial) => Ok(Self::Serial(serial)),
@@ -107,8 +123,26 @@ impl Target {
             };
         }
         if !id.is_empty() {
-            let found = connected.into_iter().find(|serial| serial == id);
-            return found.map(Self::Serial).ok_or_else(|| format!("{id} is not connected. Connect it or select another device."));
+            if connected.iter().any(|serial| serial == id) {
+                return Ok(Self::Serial(id.to_owned()));
+            }
+            let other = others.iter().find(|(serial, _)| serial == id);
+            return Err(other.map_or_else(
+                || format!("{id} is not connected. Connect it or select another device."),
+                |(serial, state)| explain(serial, state),
+            ));
+        }
+        let connected = if connected.len() > 1 { distinct(adb, connected) } else { connected };
+        if connected.is_empty() {
+            // 模拟器可能正在启动，不能再启动一次。
+            let mut starting = others.iter().filter(|(serial, _)| is_local_emulator(serial));
+            if let (Some((serial, _)), None) = (starting.next(), starting.next()) {
+                return Ok(Self::Serial(serial.clone()));
+            }
+            // 插上了手机时用户想用的是它，断开的网络设备则常常残留在列表中。
+            if let Some((serial, state)) = others.iter().find(|(_, state)| state != "offline") {
+                return Err(explain(serial, state));
+            }
         }
         match connected.as_slice() {
             [serial] => Ok(Self::Serial(serial.clone())),
@@ -142,8 +176,8 @@ impl Target {
         }
     }
 
-    /// 等待系统启动完成。
-    pub fn wait(self, adb: &Adb) -> Result<ReadyDevice, String> {
+    /// 等待系统启动完成。`user` 是要安装到的用户，为空时是当前用户。
+    pub fn wait(self, adb: &Adb, user: Option<u32>) -> Result<ReadyDevice, String> {
         let serial = match &self {
             Self::Serial(serial) => serial.clone(),
             Self::Avd { name, .. } => {
@@ -165,7 +199,7 @@ impl Target {
                 Ok(text) if text.starts_with('1') && text.contains("package:") => break,
                 Ok(_) => {}
                 // 启动中的模拟器还不接受命令。
-                Err(_) if serial.starts_with("emulator-") && is_listed(adb, &serial) => {}
+                Err(_) if is_local_emulator(&serial) && is_listed(adb, &serial) => {}
                 Err(e) => return Err(format!("{serial} is not available - {e}")),
             }
             if !waiting {
@@ -174,7 +208,7 @@ impl Target {
             }
             std::thread::sleep(INTERVAL);
         }
-        ReadyDevice::query(adb, serial)
+        ReadyDevice::query(adb, serial, user)
     }
 
     /// 启动的模拟器是否仍在运行。

@@ -1229,7 +1229,10 @@
           "projectFiles": [
             "*/src/main/AndroidManifest.xml",
             "src/main/AndroidManifest.xml",
-            "local.properties"
+            "*/*/src/main/AndroidManifest.xml",
+            "android/*/src/main/AndroidManifest.xml",
+            "local.properties",
+            "android/local.properties"
           ]
         }
       },
@@ -1242,7 +1245,10 @@
           "projectFiles": [
             "*/src/main/AndroidManifest.xml",
             "src/main/AndroidManifest.xml",
-            "local.properties"
+            "*/*/src/main/AndroidManifest.xml",
+            "android/*/src/main/AndroidManifest.xml",
+            "local.properties",
+            "android/local.properties"
           ]
         }
       },
@@ -1255,7 +1261,10 @@
           "projectFiles": [
             "*/src/main/AndroidManifest.xml",
             "src/main/AndroidManifest.xml",
-            "local.properties"
+            "*/*/src/main/AndroidManifest.xml",
+            "android/*/src/main/AndroidManifest.xml",
+            "local.properties",
+            "android/local.properties"
           ]
         }
       },
@@ -1268,7 +1277,10 @@
           "projectFiles": [
             "*/src/main/AndroidManifest.xml",
             "src/main/AndroidManifest.xml",
-            "local.properties"
+            "*/*/src/main/AndroidManifest.xml",
+            "android/*/src/main/AndroidManifest.xml",
+            "local.properties",
+            "android/local.properties"
           ]
         }
       },
@@ -1281,7 +1293,10 @@
           "projectFiles": [
             "*/src/main/AndroidManifest.xml",
             "src/main/AndroidManifest.xml",
-            "local.properties"
+            "*/*/src/main/AndroidManifest.xml",
+            "android/*/src/main/AndroidManifest.xml",
+            "local.properties",
+            "android/local.properties"
           ]
         }
       }
@@ -1297,7 +1312,10 @@
           "projectFiles": [
             "*/src/main/AndroidManifest.xml",
             "src/main/AndroidManifest.xml",
-            "local.properties"
+            "*/*/src/main/AndroidManifest.xml",
+            "android/*/src/main/AndroidManifest.xml",
+            "local.properties",
+            "android/local.properties"
           ]
         }
       },
@@ -1311,7 +1329,10 @@
           "projectFiles": [
             "*/src/main/AndroidManifest.xml",
             "src/main/AndroidManifest.xml",
-            "local.properties"
+            "*/*/src/main/AndroidManifest.xml",
+            "android/*/src/main/AndroidManifest.xml",
+            "local.properties",
+            "android/local.properties"
           ]
         }
       },
@@ -1325,7 +1346,10 @@
           "projectFiles": [
             "*/src/main/AndroidManifest.xml",
             "src/main/AndroidManifest.xml",
-            "local.properties"
+            "*/*/src/main/AndroidManifest.xml",
+            "android/*/src/main/AndroidManifest.xml",
+            "local.properties",
+            "android/local.properties"
           ]
         }
       },
@@ -1339,7 +1363,10 @@
           "projectFiles": [
             "*/src/main/AndroidManifest.xml",
             "src/main/AndroidManifest.xml",
-            "local.properties"
+            "*/*/src/main/AndroidManifest.xml",
+            "android/*/src/main/AndroidManifest.xml",
+            "local.properties",
+            "android/local.properties"
           ]
         }
       },
@@ -1353,7 +1380,10 @@
           "projectFiles": [
             "*/src/main/AndroidManifest.xml",
             "src/main/AndroidManifest.xml",
-            "local.properties"
+            "*/*/src/main/AndroidManifest.xml",
+            "android/*/src/main/AndroidManifest.xml",
+            "local.properties",
+            "android/local.properties"
           ]
         }
       },
@@ -1367,7 +1397,10 @@
           "projectFiles": [
             "*/src/main/AndroidManifest.xml",
             "src/main/AndroidManifest.xml",
-            "local.properties"
+            "*/*/src/main/AndroidManifest.xml",
+            "android/*/src/main/AndroidManifest.xml",
+            "local.properties",
+            "android/local.properties"
           ]
         }
       },
@@ -1381,7 +1414,10 @@
           "projectFiles": [
             "*/src/main/AndroidManifest.xml",
             "src/main/AndroidManifest.xml",
-            "local.properties"
+            "*/*/src/main/AndroidManifest.xml",
+            "android/*/src/main/AndroidManifest.xml",
+            "local.properties",
+            "android/local.properties"
           ]
         }
       },
@@ -1395,7 +1431,10 @@
           "projectFiles": [
             "*/src/main/AndroidManifest.xml",
             "src/main/AndroidManifest.xml",
-            "local.properties"
+            "*/*/src/main/AndroidManifest.xml",
+            "android/*/src/main/AndroidManifest.xml",
+            "local.properties",
+            "android/local.properties"
           ]
         }
       },
@@ -1409,7 +1448,10 @@
           "projectFiles": [
             "*/src/main/AndroidManifest.xml",
             "src/main/AndroidManifest.xml",
-            "local.properties"
+            "*/*/src/main/AndroidManifest.xml",
+            "android/*/src/main/AndroidManifest.xml",
+            "local.properties",
+            "android/local.properties"
           ]
         }
       },
@@ -1423,7 +1465,10 @@
           "projectFiles": [
             "*/src/main/AndroidManifest.xml",
             "src/main/AndroidManifest.xml",
-            "local.properties"
+            "*/*/src/main/AndroidManifest.xml",
+            "android/*/src/main/AndroidManifest.xml",
+            "local.properties",
+            "android/local.properties"
           ]
         }
       },
@@ -1437,7 +1482,10 @@
           "projectFiles": [
             "*/src/main/AndroidManifest.xml",
             "src/main/AndroidManifest.xml",
-            "local.properties"
+            "*/*/src/main/AndroidManifest.xml",
+            "android/*/src/main/AndroidManifest.xml",
+            "local.properties",
+            "android/local.properties"
           ]
         }
       }

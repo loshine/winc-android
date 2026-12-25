@@ -37,13 +37,19 @@ impl Saved {
             device: text(value, "device").unwrap_or_default(),
             variant: text(value, "variant").unwrap_or_default(),
             last: last
-                .filter_map(|app| Some(Launched { application_id: text(app, "applicationId")?, device: text(app, "device")? }))
+                .filter_map(|app| {
+                    let user = app.get("user").as_i64().and_then(|user| u32::try_from(user).ok());
+                    Some(Launched { application_id: text(app, "applicationId")?, device: text(app, "device")?, user })
+                })
                 .collect(),
         }
     }
 
     fn to_json(&self) -> Value {
-        let app = |app: &Launched| Value::object([("applicationId", (&app.application_id).into()), ("device", (&app.device).into())]);
+        let app = |app: &Launched| {
+            let user = app.user.map(i64::from);
+            Value::object([("applicationId", (&app.application_id).into()), ("device", (&app.device).into()), ("user", user.into())])
+        };
         let last = Value::Array(self.last.iter().map(app).collect());
         Value::object([("device", (&self.device).into()), ("variant", (&self.variant).into()), ("last", last)])
     }
@@ -62,11 +68,12 @@ mod tests {
 
     #[test]
     fn restores_saved_values() {
-        let last = Launched { application_id: String::from("com.a"), device: String::from("AVD:P") };
+        let last = Launched { application_id: String::from("com.a"), device: String::from("AVD:P"), user: Some(10) };
         let saved = Saved { device: String::from("d"), variant: String::from(":app:debug"), last: vec![last] };
         let restored = Saved::of(&json::parse(&saved.to_json().to_string()).unwrap());
         let last = &restored.last[0];
         assert_eq!((&*restored.device, &*restored.variant, &*last.application_id, &*last.device), ("d", ":app:debug", "com.a", "AVD:P"));
+        assert_eq!(last.user, Some(10));
         // 还没有运行过。
         assert!(Saved::of(&json::parse(r#"{"device":"d","variant":""}"#).unwrap()).last.is_empty());
     }

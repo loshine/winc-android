@@ -66,7 +66,7 @@ impl Deployment<'_> {
     /// 返回设备的名称与结果。
     fn deploy(&self, target: Target, installed: &Mutex<Vec<Launched>>) -> (String, Result<Outcome, String>) {
         let name = target.title();
-        let device = match target.wait(self.adb) {
+        let device = match target.wait(self.adb, installer::user(self.install_flags)) {
             Ok(device) => device,
             Err(e) => return (name, Err(e)),
         };
@@ -83,7 +83,7 @@ impl Deployment<'_> {
 
     /// 启动刚刚安装的应用。启动失败时也记住它，仍然可以卸载。
     fn start(&self, device: &ReadyDevice, apk: Apk, installed: &Mutex<Vec<Launched>>) -> Result<Outcome, String> {
-        let app = Launched { application_id: apk.application_id, device: device.id.clone() };
+        let app = Launched { application_id: apk.application_id, device: device.id.clone(), user: device.user };
         {
             let mut installed = installed.lock().unwrap_or_else(PoisonError::into_inner);
             installed.push(app.clone());

@@ -5,10 +5,13 @@ use std::time::Duration;
 
 use crate::adb::Adb;
 use crate::context::Context;
-use crate::device::{self, Device};
+use crate::device::{self, Device, is_local_emulator};
 use crate::emulator;
+use crate::util::in_parallel;
 
 const TIMEOUT: Duration = Duration::from_secs(10);
+/// 启动脚本在列表中写出的说明行的值，选中时与没有选择相同。
+const NOTE: &str = ":";
 
 /// 每行一台设备：序列号、制表符与名称。
 ///
@@ -49,13 +52,57 @@ fn lasting_id(device: &Device, listed: &[String]) -> String {
 
 /// 选项 `--serial` 指定的设备的序列号，没有指定时为唯一的一台。
 pub fn selected(context: &Context) -> Result<String, String> {
-    choose(context.option("--serial"), serials(context.adb()?)?)
+    let adb = context.adb()?;
+    let (wanted, serials) = (chosen(context, "--serial"), serials(adb)?);
+    choose(wanted, if wanted.is_empty() { distinct(adb, serials) } else { serials })
+}
+
+/// 在对话框中选择的设备，没有选择或选中说明行时为空。
+pub fn chosen<'a>(context: &'a Context, option: &str) -> &'a str {
+    Some(context.option(option)).filter(|id| *id != NOTE).unwrap_or_default()
 }
 
 /// 已连接设备的序列号。
 pub fn serials(adb: &Adb) -> Result<Vec<String>, String> {
+    Ok(states(adb)?.into_iter().filter(|(_, state)| state == READY).map(|(serial, _)| serial).collect())
+}
+
+/// 可以使用的设备的状态，其他状态见 [`explain`]。
+pub const READY: &str = "device";
+
+/// adb 列出的所有设备的序列号与状态。
+pub fn states(adb: &Adb) -> Result<Vec<(String, String)>, String> {
     let list = adb.run(TIMEOUT, &["devices"]).map_err(|e| e.to_string())?;
-    Ok(listed(&list).filter(|(_, state)| *state == "device").map(|(serial, _)| serial.to_owned()).collect())
+    Ok(listed(&list).map(|(serial, state)| (serial.to_owned(), state.to_owned())).collect())
+}
+
+/// 设备不能使用的原因。
+pub fn explain(serial: &str, state: &str) -> String {
+    if matches!(state, "unauthorized" | "authorizing") {
+        return format!("{serial} does not allow USB debugging from this computer yet. Unlock it and confirm the dialog.");
+    }
+    if state.starts_with("no permissions") {
+        return format!("{serial} cannot be used by this user. Check the udev rules for Android devices.");
+    }
+    if is_local_emulator(serial) { format!("{serial} is still starting.") } else { format!("{serial} is not ready ({state}).") }
+}
+
+/// 同一台手机可能同时经 USB 与网络连接，只留下经 USB 连接的。
+pub fn distinct(adb: &Adb, serials: Vec<String>) -> Vec<String> {
+    if !serials.iter().any(|serial| is_network(serial)) || serials.iter().all(|serial| is_network(serial)) {
+        return serials;
+    }
+    let hardware = in_parallel(serials.iter().collect(), |serial| {
+        let query = || adb.run(TIMEOUT, &["-s", serial, "shell", "getprop ro.serialno"]).ok();
+        if is_network(serial) { query().map(|text| text.trim().to_owned()) } else { None }
+    });
+    let repeated = |hardware: &Option<String>| hardware.as_ref().is_some_and(|hardware| serials.contains(hardware));
+    serials.iter().zip(&hardware).filter(|(_, hardware)| !repeated(hardware)).map(|(serial, _)| serial.clone()).collect()
+}
+
+/// 形如 `192.168.0.2:5555` 或 `adb-序列号-xxxx._adb-tls-connect._tcp`。
+fn is_network(serial: &str) -> bool {
+    serial.contains(':') || serial.contains("._tcp")
 }
 
 /// adb 是否列出这台设备，不论状态。
@@ -67,7 +114,7 @@ pub fn is_listed(adb: &Adb, serial: &str) -> bool {
 /// 正在运行 `avd` 的模拟器的序列号，包括系统还没有启动完成的。
 pub fn running(adb: &Adb, avd: &str) -> Option<String> {
     let list = adb.run(TIMEOUT, &["devices"]).unwrap_or_default();
-    let mut emulators = listed(&list).map(|(serial, _)| serial).filter(|serial| serial.starts_with("emulator-"));
+    let mut emulators = listed(&list).map(|(serial, _)| serial).filter(|serial| is_local_emulator(serial));
     emulators.find(|serial| device::avd_name(adb, serial, TIMEOUT).as_deref() == Some(avd)).map(str::to_owned)
 }
 

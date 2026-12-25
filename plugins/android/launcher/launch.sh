@@ -3,9 +3,24 @@
 # 首次使用或更新后，先从 GitHub 下载适合本机的程序，并核对随插件发布的校验值。
 checksums=$1
 shift
+# 内部使用的 --install 表示只下载，由列表命令在后台启动。
+command=$1
 
+# Winc 的对话框从这些命令的输出读取列表。它最多等待约 10 秒，不显示错误信息，因此说明也作为一行列出。
+case $1 in
+    devices | variants) is_list=true ;;
+    *) is_list=false ;;
+esac
+
+note() {
+    printf ':\t⚠ %s\n' "$1"
+    exit 0
+}
 fail() {
-    echo "$@" >&2
+    if $is_list; then note "$1"; fi
+    echo "$1" >&2
+    # 告诉等待后台下载的进程。
+    if [ "$command" = --install ]; then echo "$1" >"$folder/failed"; fi
     exit 1
 }
 
@@ -39,10 +54,10 @@ else
 fi
 program=$folder/$name
 
-if [ ! -x "$program" ]; then
+install() {
     url=https://github.com/loshine/winc-android/releases/download/v$version/$archive
     mkdir -p "$folder" || exit 1
-    temp=$(mktemp -d "$folder/download.XXXXXX") || exit 1
+    temp=$(mktemp -d "$folder/download.XXXXXX") || fail "$folder cannot be written."
     trap 'rm -rf "$temp"' EXIT
     trap 'exit 1' HUP INT TERM
 
@@ -73,7 +88,40 @@ $folder"
     for old in "$folder"/winc-android-* "$folder"/logcat-*; do
         [ "$old" = "$program" ] || rm -f "$old"
     done
-    rm -rf "$temp"
+    # 被强行结束的下载来不及清理。
+    find "$folder" -maxdepth 1 -name 'download.*' -mmin +60 -exec rm -rf {} +
+    rm -rf "$temp" "$folder/failed" "$folder/installing"
     trap - EXIT HUP INT TERM
+}
+
+# 后台下载不随本进程结束。很快完成时照常列出，否则先告诉用户。
+install_in_background() {
+    mkdir -p "$folder" || exit 1
+    pid=$(cat "$folder/installing" 2>/dev/null)
+    if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then
+        rm -f "$folder/failed"
+        # 对话框关闭或超时后，Winc 会结束整个进程组。macOS 没有 setsid，任务控制同样使它单独成组。
+        if command -v setsid >/dev/null; then
+            setsid sh "$0" "$checksums" --install </dev/null >/dev/null 2>&1 &
+        else
+            set -m
+            sh "$0" "$checksums" --install </dev/null >/dev/null 2>&1 &
+            set +m
+        fi
+        echo $! >"$folder/installing"
+    fi
+    waited=0
+    while [ ! -x "$program" ]; do
+        [ ! -e "$folder/failed" ] || note "The Android plugin could not be downloaded. Open Logcat to see why."
+        [ $waited -lt 7 ] || note "Downloading the Android plugin. Open this again in a minute."
+        sleep 1
+        waited=$((waited + 1))
+    done
+    rm -f "$folder/installing"
+}
+
+if [ ! -x "$program" ]; then
+    if $is_list; then install_in_background; else install; fi
 fi
+[ "$command" != --install ] || exit 0
 exec "$program" "$@"

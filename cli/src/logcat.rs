@@ -37,6 +37,8 @@ pub struct Launched {
     pub application_id: String,
     /// 见 [`crate::device::Device::id`]。
     pub device: String,
+    /// 安装到的用户，系统不区分用户时为空。
+    pub user: Option<u32>,
 }
 
 /// 打开 Logcat，直到用户退出。选项 `--application-id` 是用户填写的包名。

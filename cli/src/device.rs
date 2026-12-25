@@ -21,7 +21,7 @@ pub enum Source {
 #[derive(Clone, Debug)]
 pub struct Device {
     pub source: Source,
-    /// 模拟器运行的虚拟设备的名称。
+    /// 模拟器运行的虚拟设备的名称。只用于本机的模拟器，经网络连接的可能在其他电脑上，不能由这里启动或控制。
     pub avd: Option<String>,
     pub name: String,
     pub release: String,
@@ -90,7 +90,7 @@ impl Device {
         let abis = abis.map(str::trim).filter(|abi| !abi.is_empty()).map(str::to_owned).collect();
         Self {
             source: Source::Serial(serial.to_owned()),
-            avd: Some(avd).filter(|avd| !avd.is_empty()).map(str::to_owned),
+            avd: Some(avd).filter(|avd| !avd.is_empty() && is_local_emulator(serial)).map(str::to_owned),
             name,
             release: trim_zeros(get(&["ro.build.version.release"], "")),
             api: trim_zeros(get(&["ro.build.version.sdk_full", "ro.build.version.sdk"], "")),
@@ -138,7 +138,7 @@ impl Device {
     }
 
     pub fn is_emulator(&self) -> bool {
-        self.avd.is_some() || self.serial().is_some_and(|serial| serial.starts_with("emulator-"))
+        self.avd.is_some() || self.serial().is_some_and(is_local_emulator)
     }
 
     pub fn sdk(&self) -> i32 {
@@ -166,6 +166,11 @@ impl Device {
     pub fn offline_mark(&self) -> &'static str {
         if self.online { "" } else { " [OFFLINE]" }
     }
+}
+
+/// 是否是本机的模拟器的序列号，只有它们能使用模拟器的控制台。
+pub fn is_local_emulator(serial: &str) -> bool {
+    serial.starts_with("emulator-")
 }
 
 /// 向模拟器询问它运行的虚拟设备，系统还没有启动时也能回答。
@@ -210,5 +215,9 @@ mod tests {
         assert_eq!(running("emulator-5554").id().as_deref(), Some("AVD:Pixel_9"));
         assert!(running("emulator-5554").has_id("emulator-5554") && avd("Pixel_9").has_id("AVD:Pixel_9"));
         assert!(!avd("Pixel_9").has_id("Pixel_9"));
+        // 经网络连接的与本机同名的虚拟设备无关。
+        let remote = running("host:5555");
+        assert_eq!((&*remote.name, remote.id().as_deref(), remote.is_emulator()), ("Pixel 9", Some("host:5555"), false));
+        assert!(!remote.is_same(&avd("Pixel_9")));
     }
 }

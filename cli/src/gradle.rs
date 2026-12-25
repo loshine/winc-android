@@ -132,7 +132,7 @@ impl Gradle {
         fs::create_dir_all(&output).map_err(failed)?;
         let result = self.model_command(&output).and_then(|mut command| {
             command.arg(TASK);
-            if quiet { self.log(command) } else { self.show(command, "") }
+            if quiet { self.log(command) } else { self.show(command, "", &output) }
         });
         let result = result.and_then(|()| read_modules(&output).map_err(failed));
         if let Err(e) = fs::remove_dir_all(&output) {
@@ -157,7 +157,7 @@ impl Gradle {
                 command.arg(CLEAN);
             }
             command.arg(format!("{module}:wincAndroidApk-{name}"));
-            self.show(command, name)
+            self.show(command, name, &output)
         });
         result.map_err(|e| {
             // 选择时用的是上次的结果，变体可能已经不存在。
@@ -172,7 +172,8 @@ impl Gradle {
     pub fn clean(&self) -> Result<(), String> {
         let mut command = self.command()?;
         command.arg(CLEAN);
-        self.show(command, "")
+        // 没有初始化脚本写入的结果。
+        self.show(command, "", Path::new(""))
     }
 
     /// 附加了初始化脚本的 Gradle，还需要加上任务。结果由脚本写入 `output`。
@@ -191,6 +192,7 @@ impl Gradle {
 
     /// 把 Gradle 的输出写入日志，失败原因从中提取。
     fn log(&self, mut command: Command) -> Result<(), String> {
+        output::prepare(&mut command);
         let log = self.file("log");
         // 不能用管道：Gradle 的守护进程可能一直占用它。
         let file = File::create(&log).map_err(not_run)?;
@@ -202,15 +204,16 @@ impl Gradle {
         Err(format!("Gradle could not read the project.\n{}", failure(&text)))
     }
 
-    /// 在终端中显示 Gradle 的输出，失败时把其中的错误整理成 Winc 能识别的格式，用来跳转到源码。`variant` 是正在构建的变体。
-    fn show(&self, command: Command, variant: &str) -> Result<(), String> {
-        let (status, output) = output::run(command).map_err(not_run)?;
+    /// 在终端中显示 Gradle 的输出，失败时把其中的错误整理成 Winc 能识别的格式，用来跳转到源码。`variant` 是正在构建的变体，
+    /// `output` 是初始化脚本写入结果的目录。
+    fn show(&self, command: Command, variant: &str, output: &Path) -> Result<(), String> {
+        let (status, text) = output::run(command).map_err(not_run)?;
         if status.success() {
             return Ok(());
         }
         // Winc 在同一目录中查找相对路径。
         let folder = std::env::current_dir().unwrap_or_else(|_| self.root.clone());
-        Err(format!("\n{}{FAILED}", problems::list(&output, &self.root, variant, &folder)))
+        Err(format!("\n{}{FAILED}", problems::list(&text, &problems::Sources::new(&self.root, variant, output), &folder)))
     }
 
     /// 项目自带的 Gradle，没有时用 `PATH` 中的。
@@ -225,8 +228,8 @@ impl Gradle {
         } else if cfg!(windows) {
             Command::new(wrapper)
         } else {
-            // 从版本库取出的文件可能没有执行权限。
-            let mut command = Command::new("sh");
+            // 从版本库取出的文件可能没有执行权限，因此不直接执行。
+            let mut command = Command::new(shell_of(&fs::read(&wrapper).unwrap_or_default()));
             command.arg(wrapper);
             command
         };
@@ -338,7 +341,7 @@ fn note(text: &str) -> String {
 }
 
 /// 失败原因中最具体的一行，即嵌套最深的一条。
-fn summary(message: &str) -> String {
+pub fn summary(message: &str) -> String {
     const MAX: usize = 120;
     let lines = || message.lines().map(str::trim).filter(|line| !line.is_empty());
     let line = lines().rfind(|line| line.starts_with("> ")).or_else(|| lines().next_back()).unwrap_or_default();
@@ -352,6 +355,12 @@ pub const NO_MODULES: &str = "The project has no Android app modules.";
 
 pub fn find(context: &Context) -> Result<Gradle, String> {
     Gradle::find(&context.root, context.sdk()).ok_or_else(|| format!("No Gradle project was found in {}", context.root.display()))
+}
+
+/// 运行 `gradlew` 所需的 shell。Flutter 与旧版本 Gradle 生成的使用 bash 的语法，在 sh 不是 bash 的系统上不能用 sh 运行。
+fn shell_of(script: &[u8]) -> &'static str {
+    let first = script.split(|byte| *byte == b'\n').next().unwrap_or_default();
+    if first.starts_with(b"#!") && String::from_utf8_lossy(first).contains("bash") { "bash" } else { "sh" }
 }
 
 fn not_run(e: std::io::Error) -> String {
@@ -378,7 +387,10 @@ fn module_file(module: &str) -> String {
 fn read_modules(folder: &Path) -> std::io::Result<Value> {
     let mut modules = Vec::new();
     for entry in fs::read_dir(folder)? {
-        modules.push(json::parse(&fs::read_to_string(entry?.path())?).map_err(std::io::Error::other)?);
+        let file = entry?.path();
+        if file.extension().is_some_and(|extension| extension == "json") {
+            modules.push(json::parse(&fs::read_to_string(file)?).map_err(std::io::Error::other)?);
+        }
     }
     Ok(Value::Array(modules))
 }
@@ -426,6 +438,14 @@ fn went_wrong<'a>(mut lines: impl Iterator<Item = &'a str>) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn picks_shell() {
+        assert_eq!(
+            ["#!/usr/bin/env bash\nJ=()", "#!/bin/sh\n# bash", "", "echo bash"].map(|text| shell_of(text.as_bytes())),
+            ["bash", "sh", "sh", "sh"]
+        );
+    }
 
     fn module(path: &str, types: &str, flavors: &str, variants: &[(&str, &str, &str)]) -> String {
         let variants: Vec<_> = variants

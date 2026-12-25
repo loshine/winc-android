@@ -186,18 +186,30 @@ pub fn walk(folder: &Path, depth: usize, skipped: &dyn Fn(&str) -> bool, visit: 
     }
 }
 
-/// 先写临时文件再替换，避免其他进程读到写了一半的内容。
+/// 先写临时文件再替换，避免其他进程读到写了一半的内容。已有的文件保留原来的权限。
 pub fn write_atomically(file: &Path, text: &str) -> io::Result<()> {
     if let Some(folder) = file.parent() {
         fs::create_dir_all(folder)?;
     }
     let temp = file.with_extension(format!("{}.tmp", std::process::id()));
-    let result = fs::write(&temp, text).and_then(|()| fs::rename(&temp, file));
+    let result = write_like(&temp, text, file).and_then(|()| fs::rename(&temp, file));
     if result.is_err() {
         // 临时文件可能没有创建成功，删除失败时没有别的事可做。
         let _ = fs::remove_file(&temp);
     }
     result
+}
+
+/// 写入 `temp`，在 Unix 上使用 `file` 的权限，它可能不允许其他用户读取。
+fn write_like(temp: &Path, text: &str, file: &Path) -> io::Result<()> {
+    let mut temp = fs::File::create(temp)?;
+    #[cfg(unix)]
+    if let Ok(existing) = fs::metadata(file) {
+        temp.set_permissions(existing.permissions())?;
+    }
+    #[cfg(not(unix))]
+    let _ = file;
+    io::Write::write_all(&mut temp, text.as_bytes())
 }
 
 /// 保存状态、缓存与日志的目录，由所有项目共用。

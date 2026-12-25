@@ -18,6 +18,7 @@ use crate::adb::{self, Adb};
 use crate::device::{Device, Source};
 use crate::device_tracker::{Change, DeviceTracker};
 use crate::emulator::{self, Emulator};
+use crate::gradle::summary;
 use crate::logcat::MINE;
 use crate::logcat::completion::Recent;
 use crate::logcat::dialogs;
@@ -175,8 +176,10 @@ pub struct App {
 
     devices: Vec<Device>,
     selected: Option<Device>,
-    /// 正在启动的虚拟设备的名称。
-    starting: BTreeSet<String>,
+    /// 正在启动的虚拟设备的名称，与这次启动的编号。
+    starting: BTreeMap<String, u64>,
+    /// 已启动过模拟器的次数，用来给每次启动编号。
+    starts: u64,
     /// 正在由 Gradle 读取包名。
     syncing: bool,
     session: Option<Session>,
@@ -267,7 +270,8 @@ impl App {
             processes: Recent::default(),
             devices: Vec::new(),
             selected: None,
-            starting: BTreeSet::new(),
+            starting: BTreeMap::new(),
+            starts: 0,
             syncing: false,
             session: None,
             connected: None,
@@ -469,7 +473,8 @@ impl App {
             poster.post(move |app| {
                 app.syncing = false;
                 if let Err(message) = result {
-                    app.notify(message, true, Vec::new());
+                    let reason = summary(&message);
+                    app.notify(format!("{reason}\nRun “Sync Project with Gradle Files” to see the full output."), true, Vec::new());
                 }
             });
         });
@@ -566,31 +571,40 @@ impl App {
     }
 
     fn is_starting(&self, device: &Device) -> bool {
-        !device.online && device.avd.as_ref().is_some_and(|avd| self.starting.contains(avd))
+        !device.online && device.avd.as_ref().is_some_and(|avd| self.starting.contains_key(avd))
     }
 
     /// 选中未运行的模拟器并启动它，连接后自动开始读取。
     fn start_emulator(&mut self, device: Device) {
         let (Some(emulator), Some(avd)) = (self.emulator.clone(), device.avd.clone()) else { return };
+        // 菜单打开期间可能已经由别处启动并连接。
+        if let Some(online) = self.devices.iter().find(|other| other.online && other.avd == device.avd).cloned() {
+            if !self.is_selected(&online) {
+                self.select(online);
+            }
+            return;
+        }
         if !self.devices.iter().any(|other| other.is_same(&device)) {
             self.devices.push(device.clone());
         }
         self.select(device.clone());
-        if !self.starting.insert(avd.clone()) {
+        if self.starting.contains_key(&avd) {
             return;
         }
+        self.starts += 1;
+        let start = self.starts;
+        self.starting.insert(avd.clone(), start);
         let (poster, started) = (self.poster.clone(), device.clone());
-        let on_exit = move |reason| poster.post(move |app| app.emulator_exited(&started, reason));
+        let on_exit = move |reason| poster.post(move |app| app.emulator_exited(&started, start, reason));
         if let Err(e) = emulator.start(&avd, on_exit) {
-            self.emulator_exited(&device, Some(e.to_string()));
+            self.emulator_exited(&device, start, Some(e.to_string()));
         }
     }
 
-    /// 连接之后的退出由设备的断开体现，这里只处理没有启动成功的。
-    fn emulator_exited(&mut self, device: &Device, reason: Option<String>) {
-        if !device.avd.as_ref().is_some_and(|avd| self.starting.remove(avd)) {
-            return;
-        }
+    /// 连接之后的退出由设备的断开体现，这里只处理没有启动成功的。`start` 是那次启动的编号，之前启动的可能这时才退出。
+    fn emulator_exited(&mut self, device: &Device, start: u64, reason: Option<String>) {
+        let Some(avd) = device.avd.as_ref().filter(|avd| self.starting.get(*avd) == Some(&start)) else { return };
+        self.starting.remove(avd);
         if device.source == Source::Avd {
             self.remove_device(device);
         }

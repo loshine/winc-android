@@ -12,6 +12,7 @@ cat >"$temp/tools/curl" <<'EOF'
 #!/bin/sh
 echo "$@" >>"$TEST_ROOT/requests"
 [ -z "$TEST_OFFLINE" ] || exit 6
+[ -z "$TEST_SLOW" ] || sleep "$TEST_SLOW"
 while [ $# -gt 1 ]; do
     [ "$1" = --output ] && output=$2
     shift
@@ -78,6 +79,18 @@ cp "$temp/server/winc-android-1.1.0-linux-x86_64.gz" "$temp/home dir/bin"
 touch "$temp/home dir/bin/logcat-0.2.0-linux-x86_64"
 expect "手动下载" "$(TEST_OFFLINE=1 run)" "1.1.0-linux-x86_64"
 expect "删除旧版本" "[$(installed)]" "[winc-android-1.1.0-linux-x86_64]"
+
+rm -rf "$temp/home dir"
+expect "列表命令下载后照常列出" "$(launch devices 2>&1)" "1.1.0-linux-x86_64
+<devices>"
+expect "后台下载只留下程序" "[$(installed)]" "[winc-android-1.1.0-linux-x86_64]"
+rm -rf "$temp/home dir"
+expect "列表命令断网" "[$(TEST_OFFLINE=1 launch variants 2>/dev/null)]" "[:	⚠ The Android plugin could not be downloaded. Open Logcat to see why.]"
+rm "$temp/requests"
+expect "列表命令下载较慢" "[$(TEST_SLOW=10 launch devices 2>/dev/null)]" "[:	⚠ Downloading the Android plugin. Open this again in a minute.]"
+expect "下载期间再次打开" "$(launch devices 2>&1)" "1.1.0-linux-x86_64"
+expect "不同时下载两次" "[$(grep -c . "$temp/requests")]" "[1]"
+expect "较慢的下载只留下程序" "[$(installed)]" "[winc-android-1.1.0-linux-x86_64]"
 
 publish 1.2.0
 echo changed | gzip -c >"$temp/server/winc-android-1.2.0-linux-x86_64.gz"

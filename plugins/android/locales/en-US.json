@@ -2,7 +2,7 @@
   "plugin.name": "Android",
   "plugin.description": "Logcat for Winc that matches Android Studio: same query language, formatting, icons and actions, in the colors of your Winc theme.",
   "setting.applicationId.title": "Application ID",
-  "setting.applicationId.description": "Package names matched by package:mine, separated by commas. When empty they are detected from build outputs and build.gradle(.kts).",
+  "setting.applicationId.description": "Package names matched by package:mine, separated by commas. When empty they are the ones reported by Gradle, or guessed from build outputs and build.gradle(.kts) until the project has been synced.",
   "setting.applicationId.placeholder": "com.example.app",
   "setting.logcatAfterRun.title": "Open Logcat after running",
   "setting.logcatAfterRun.description": "Shows the logs of the app in the same terminal tab once it has started. Not opened if Logcat already shows this device.",

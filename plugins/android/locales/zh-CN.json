@@ -2,7 +2,7 @@
   "plugin.name": "Android",
   "plugin.description": "在 Winc 中使用与 Android Studio 一致的 Logcat：相同的过滤语法、格式、图标与操作，配色跟随 Winc 主题。",
   "setting.applicationId.title": "应用包名（Application ID）",
-  "setting.applicationId.description": "package:mine 对应的包名，多个用逗号分隔。留空时从构建产物和 build.gradle(.kts) 自动识别。",
+  "setting.applicationId.description": "package:mine 对应的包名，多个用逗号分隔。留空时使用 Gradle 报告的包名，还没有同步时从构建产物和 build.gradle(.kts) 推测。",
   "setting.applicationId.placeholder": "com.example.app",
   "setting.logcatAfterRun.title": "运行后打开 Logcat",
   "setting.logcatAfterRun.description": "应用启动后，在同一个终端标签中显示它的日志。已有 Logcat 正在查看该设备时不再打开。",

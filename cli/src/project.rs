@@ -87,8 +87,13 @@ impl Project {
             return false;
         }
         let variants = self.gradle.as_ref().and_then(Gradle::cached).unwrap_or_default();
-        let (mut ids, mut android) =
-            if variants.is_empty() { self.guess() } else { (variants.into_iter().map(|variant| variant.application_id).collect(), true) };
+        let (mut ids, mut android) = if variants.is_empty() {
+            self.guess()
+        } else {
+            let ids: BTreeSet<_> = variants.into_iter().map(|variant| variant.application_id).collect();
+            // Gradle 只报告应用本身的包名，仪器测试的从构建产物中得到。
+            (ids.into_iter().chain(self.built_tests()).collect(), true)
+        };
         if let Some(id) = &self.included {
             ids.insert(id.clone());
             android = true;
@@ -99,16 +104,34 @@ impl Project {
         changed
     }
 
+    /// 已构建的仪器测试的包名，包括库模块的。
+    fn built_tests(&self) -> BTreeSet<String> {
+        let mut ids = BTreeSet::new();
+        self.walk_modules(&mut |file| {
+            if let Some(module) = file.parent() {
+                for folder in ["build/outputs/apk/androidTest", "build/intermediates/apk/androidTest"] {
+                    ids.append(&mut built_ids(&module.join(folder)));
+                }
+            }
+        });
+        ids
+    }
+
+    /// 遍历各模块的构建脚本。
+    fn walk_modules(&self, visit: &mut dyn FnMut(&Path)) {
+        let skipped = |name: &str| name.starts_with('.') || matches!(name, "build" | "src" | "node_modules" | "buildSrc");
+        walk(&self.root, MODULE_DEPTH, &skipped, &mut |file, name| {
+            if name == "build.gradle" || name == "build.gradle.kts" {
+                visit(file);
+            }
+        });
+    }
+
     /// 从构建脚本与构建产物推测包名，以及是否是 Android 项目。
     fn guess(&self) -> (BTreeSet<String>, bool) {
         let mut ids = BTreeSet::new();
         let mut android = false;
-        let skipped = |name: &str| name.starts_with('.') || matches!(name, "build" | "src" | "node_modules" | "buildSrc");
-        walk(&self.root, MODULE_DEPTH, &skipped, &mut |file, name| {
-            if name == "build.gradle" || name == "build.gradle.kts" {
-                android |= add_module(file, &mut ids);
-            }
-        });
+        self.walk_modules(&mut |file| android |= add_module(file, &mut ids));
         (ids, android)
     }
 
@@ -146,6 +169,17 @@ impl Project {
     }
 }
 
+/// 目录中构建产物的包名。
+fn built_ids(folder: &Path) -> BTreeSet<String> {
+    let mut ids = BTreeSet::new();
+    walk(folder, BUILT_DEPTH, &|_| false, &mut |file, name| {
+        if name == "output-metadata.json" {
+            ids.extend(all(regex!(r#""applicationId"\s*:\s*"([^"]+)""#), &read(file)));
+        }
+    });
+    ids
+}
+
 /// 收集一个模块的包名，返回它是否是 Android 模块。
 fn add_module(build_file: &Path, ids: &mut BTreeSet<String>) -> bool {
     let source = read(build_file);
@@ -154,11 +188,7 @@ fn add_module(build_file: &Path, ids: &mut BTreeSet<String>) -> bool {
     let mut built = BTreeSet::new();
     if let Some(module) = build_file.parent() {
         for folder in ["build/outputs/apk", "build/intermediates/apk"] {
-            walk(&module.join(folder), BUILT_DEPTH, &|_| false, &mut |file, name| {
-                if name == "output-metadata.json" {
-                    built.extend(all(regex!(r#""applicationId"\s*:\s*"([^"]+)""#), &read(file)));
-                }
-            });
+            built.append(&mut built_ids(&module.join(folder)));
         }
     }
     let has_built = !built.is_empty();
@@ -201,5 +231,23 @@ fn read(file: &Path) -> String {
             crate::log::warn(format_args!("Failed to read {}", file_name(file)), e);
             String::new()
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_built_tests() {
+        let root = std::env::temp_dir().join(format!("winc-project-{}", std::process::id()));
+        for (file, id) in [("lib/build/outputs/apk/androidTest/debug", "com.lib.test"), ("lib/build/outputs/apk/debug", "com.lib")] {
+            fs::create_dir_all(root.join(file)).unwrap();
+            fs::write(root.join(file).join("output-metadata.json"), format!("{{\"applicationId\": \"{id}\"}}")).unwrap();
+        }
+        fs::write(root.join("lib/build.gradle"), "").unwrap();
+        let project = Project::new(root.clone(), None, "");
+        assert_eq!(project.built_tests(), BTreeSet::from([String::from("com.lib.test")]));
+        fs::remove_dir_all(&root).unwrap();
     }
 }

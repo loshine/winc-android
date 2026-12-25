@@ -40,10 +40,10 @@ impl fmt::Display for Problem {
     }
 }
 
-/// 每行一个错误，没有时为空。`variant` 是正在构建的变体，`folder` 中的文件显示为相对路径。
-pub fn list(output: &str, root: &Path, variant: &str, folder: &Path) -> String {
+/// 每行一个错误，没有时为空。`folder` 中的文件显示为相对路径。
+pub fn list(output: &str, sources: &Sources, folder: &Path) -> String {
     let folder = folder.canonicalize().unwrap_or_else(|_| folder.to_owned());
-    let problems = find(output, &Sources::new(root, variant));
+    let problems = find(output, sources);
     let mut text = String::new();
     for problem in problems.iter().take(MAX) {
         let file = problem.file.canonicalize().unwrap_or_else(|_| problem.file.clone());
@@ -58,6 +58,7 @@ pub fn list(output: &str, root: &Path, variant: &str, folder: &Path) -> String {
 
 struct Patterns {
     kotlin: Regex,
+    crash: Regex,
     agp: Regex,
     manifest: Regex,
     compiler: Regex,
@@ -80,7 +81,9 @@ static PATTERNS: LazyLock<Patterns> = LazyLock::new(|| {
     let regex = |pattern: &str| Regex::new(&pattern.replace("FILE", r"((?:[A-Za-z]:)?[/\\].+?\.\w+)")).unwrap();
     Patterns {
         // e: file:///a/B.kt:3:16 说明；构建脚本在列后有冒号；旧版本为 e: /a/B.kt: (3, 16): 说明；KSP 在前面有 [ksp]
-        kotlin: regex(r"^e: (?:\[[^\]]+\] )?(file://)?(.+?\.\w+):(?:(\d+)(?::(\d+))?:?| \((\d+), (\d+)\):) (.+)$"),
+        kotlin: regex(r"^e: (?:\[[^\]]+\] )?(file://)?FILE:(?:(\d+)(?::(\d+))?:?| \((\d+), (\d+)\):) (.+)$"),
+        // e: org.jetbrains.kotlin.util.FileAnalysisException: While analysing /a/B.kt:3:5: 说明
+        crash: regex(r"^e: .*?While analysing (?:file://)?FILE:(\d+):(\d+): (.+)$"),
         // ERROR: /a/b.xml:2:3-61: AAPT: error: 说明，位置可能缺少
         agp: regex(r"^ERROR: ?FILE:(?:(\d+)(?::(\d+))?(?:-[\d:]*\d)?:)? (.+)$"),
         // /a/AndroidManifest.xml:5:5-58 Error:，说明在下一行
@@ -135,6 +138,8 @@ fn find(output: &str, sources: &Sources) -> Vec<Problem> {
             let file = if found.get(1).is_some() { decode(&found[2]) } else { found[2].to_owned() };
             let at = |a, b| found.get(a).or_else(|| found.get(b)).map(|text| number(text.as_str()));
             add(file.into(), at(3, 5).unwrap_or(1), at(4, 6), &p.error.replace(&found[7], ""));
+        } else if let Some(found) = p.crash.captures(line) {
+            add(found[1].into(), number(&found[2]), Some(number(&found[3])), &format!("The Kotlin compiler crashed: {}", &found[4]));
         } else if let Some(found) = p.agp.captures(line) {
             let message = found[4].trim_start_matches("AAPT: ").trim_start_matches("Resource and asset merger: ");
             let at = |group| found.get(group).map(|text| number(text.as_str()));
@@ -249,9 +254,12 @@ fn decode(url: &str) -> String {
 }
 
 /// 由 Android Gradle 插件的记录查找资源的源文件。
-struct Sources<'a> {
+pub struct Sources<'a> {
     root: &'a Path,
+    /// 正在构建的变体。
     variant: &'a str,
+    /// 各模块的目录与构建目录，后者可能不在模块中，如 Flutter 项目。
+    modules: Vec<(PathBuf, PathBuf)>,
     /// 所有模块的记录。错误可能很多，只查找一次。
     records: OnceCell<Records>,
 }
@@ -283,8 +291,32 @@ impl Records {
 }
 
 impl<'a> Sources<'a> {
-    fn new(root: &'a Path, variant: &'a str) -> Self {
-        Self { root, variant, records: OnceCell::new() }
+    /// `folder` 是初始化脚本写入结果的目录，其中没有的模块按默认的位置查找。
+    pub fn new(root: &'a Path, variant: &'a str, folder: &Path) -> Self {
+        let files = fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path());
+        let files = files.filter(|file| file.to_string_lossy().ends_with(".folders.txt"));
+        let modules = files.filter_map(|file| {
+            let text = fs::read_to_string(file).ok()?;
+            let (module, build) = text.split_once('\n')?;
+            Some((module.into(), build.into()))
+        });
+        Self { root, variant, modules: modules.collect(), records: OnceCell::new() }
+    }
+
+    /// `file` 是中间结果时，返回模块的目录、存放中间结果的目录与其中的路径。
+    fn split(&self, file: &Path) -> Option<(PathBuf, PathBuf, String)> {
+        let text = |path: &Path| path.to_string_lossy().replace('\\', "/");
+        let known = self.modules.iter().find_map(|(module, build)| {
+            let folder = build.join("intermediates");
+            let rest = file.strip_prefix(&folder).ok()?;
+            Some((module.clone(), text(rest), folder))
+        });
+        if let Some((module, rest, folder)) = known {
+            return Some((module, folder, rest));
+        }
+        let text = text(file);
+        let (module, rest) = text.split_once("/build/intermediates/")?;
+        Some((module.into(), Path::new(module).join("build/intermediates"), rest.to_owned()))
     }
 
     /// `name` 是目录在插件内部的名称，`file` 是其中的路径。
@@ -296,10 +328,9 @@ impl<'a> Sources<'a> {
 
     /// `file` 是由多个文件合并而成的中间结果时，返回源文件中的位置。
     fn unmerge(&self, file: &Path, line: usize) -> Option<(PathBuf, usize)> {
-        let text = file.to_string_lossy().replace('\\', "/");
-        let (module, rest) = text.split_once("/build/intermediates/")?;
+        let (_, folder, rest) = self.split(file)?;
         let (_, merged) = rest.split_once("/merged.dir/")?;
-        self.before_merge(&Records::new(vec![Path::new(module).join("build/intermediates")]), &format!(":/{merged}"), line)
+        self.before_merge(&Records::new(vec![folder]), &format!(":/{merged}"), line)
     }
 
     /// `merged` 是合并后的文件在插件内部的名称，或其中的后一部分。
@@ -331,11 +362,10 @@ impl<'a> Sources<'a> {
 
     /// 中间结果中的资源文件来自模块的哪个源文件。
     fn source(&self, file: &Path) -> Option<PathBuf> {
-        let text = file.to_string_lossy().replace('\\', "/");
-        let Some((module, _)) = text.split_once("/build/intermediates/") else { return Some(file.to_owned()) };
+        let Some((module, ..)) = self.split(file) else { return Some(file.to_owned()) };
         let name = file.file_name()?;
         let mut found = Vec::new();
-        walk(&Path::new(module).join("src"), DEPTH, &|_| false, &mut |source, _| {
+        walk(&module.join("src"), DEPTH, &|_| false, &mut |source, _| {
             if source.file_name() == Some(name) && source.parent().and_then(Path::file_name) == file.parent().and_then(Path::file_name) {
                 found.push(source.to_owned());
             }
@@ -346,7 +376,7 @@ impl<'a> Sources<'a> {
 
     /// 各模块存放中间结果的目录。
     fn intermediates(&self) -> Vec<PathBuf> {
-        let mut folders = Vec::new();
+        let mut folders: Vec<_> = self.modules.iter().map(|(_, build)| build.join("intermediates")).collect();
         walk_project(self.root, &mut |file, name| {
             if is_script(name) {
                 folders.extend(file.parent().map(|folder| folder.join("build/intermediates")));
@@ -399,7 +429,7 @@ mod tests {
     use super::*;
 
     fn problems(output: &str) -> Vec<String> {
-        let sources = Sources::new(Path::new("/none"), "debug");
+        let sources = Sources::new(Path::new("/none"), "debug", Path::new(""));
         find(output, &sources).iter().map(ToString::to_string).collect()
     }
 
@@ -426,6 +456,8 @@ mod tests {
             e: /p/Old.kt: (4, 5): Unresolved reference: x\n\
             e: [ksp] /p/K.kt:7: No provider\n\
             e: /p/build/stubs/S.java:9: error: cannot find symbol\n\
+            e: org.jetbrains.kotlin.util.FileAnalysisException: While analysing /p/A.kt:3:5: java.lang.IllegalStateException: x\n\
+            e: org.jetbrains.kotlin.Other: failed on Some.thing: 5: x\n\
             e: warnings found and -Werror specified\n";
         assert_eq!(
             problems(output),
@@ -435,6 +467,7 @@ mod tests {
                 "error: /p/Old.kt:4:5: Unresolved reference: x",
                 "error: /p/K.kt:7: No provider",
                 "error: /p/build/stubs/S.java:9: cannot find symbol",
+                "error: /p/A.kt:3:5: The Kotlin compiler crashed: java.lang.IllegalStateException: x",
             ]
         );
     }
@@ -522,7 +555,7 @@ mod tests {
             {"source":"app-main-5:/values/s.xml","from":{"startLines":"-1,2"},"to":{"startLines":"2,7"}},
             {"source":"app-main-5:/values/t.xml","from":{"startLines":"1,2"},"to":{"startLines":"3,4","endLines":"3,6"}}]}]}"#;
         write("app/build/intermediates/merged_res_blame_folder/debug/out/multi-v2/values.json", blame);
-        let sources = Sources::new(&root, "freeDebug");
+        let sources = Sources::new(&root, "freeDebug", Path::new(""));
         assert_eq!(sources.locate("app-main-5", "layout/l.xml", 4), Some((res.join("layout/l.xml"), 4)));
         assert_eq!(sources.locate("app-merge-1", "values/values.xml", 6), Some((res.join("values/t.xml"), 4)));
         // 编号已经改变，或文件不存在。
@@ -539,7 +572,7 @@ mod tests {
             root.display()
         );
         assert_eq!(
-            list(&output, &root, "debug", &root),
+            list(&output, &Sources::new(&root, "debug", Path::new("")), &root),
             "error: app/src/main/res/layout/l.xml:3:5: Not closed\n\
             error: app/src/main/res/values/s.xml:3: Found item String/a more than one time\n"
         );
@@ -551,10 +584,20 @@ mod tests {
             Execution failed for task ':app:createDebugCompatibleScreenManifests' (registered by plugin 'x').\n\
             > org.xml.sax.SAXParseException; lineNumber: 3; columnNumber: 4; The element type is wrong\n";
         assert_eq!(
-            list(output, &root, "debug", &root),
+            list(output, &Sources::new(&root, "debug", Path::new("")), &root),
             "error: app/src/main/res/layout/l.xml:4: attribute android:nope not found.\n\
             error: app/src/main/AndroidManifest.xml:3:4: The element type is wrong\n"
         );
+
+        // 构建目录不在模块中。
+        fs::create_dir_all(root.join("out")).unwrap();
+        fs::rename(root.join("app/build"), root.join("out/app")).unwrap();
+        write("result/%3Aapp.folders.txt", &format!("{}\n{}", root.join("app").display(), root.join("out/app").display()));
+        let sources = Sources::new(&root, "freeDebug", &root.join("result"));
+        assert_eq!(sources.locate("app-merge-1", "values/values.xml", 6), Some((res.join("values/t.xml"), 4)));
+        let merged = root.join("out/app/intermediates/incremental/debug/merged.dir/values/values.xml");
+        assert_eq!(sources.unmerge(&merged, 6), Some((res.join("values/t.xml"), 4)));
+        assert_eq!(sources.source(&root.join("out/app/intermediates/packaged_res/debug/layout/l.xml")), Some(res.join("layout/l.xml")));
         fs::remove_dir_all(&root).unwrap();
     }
 }

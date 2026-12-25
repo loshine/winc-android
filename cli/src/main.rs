@@ -32,6 +32,8 @@ use crate::context::Context;
 fn main() -> ExitCode {
     // 界面占用整个终端，出错信息只能写入日志。
     std::panic::set_hook(Box::new(|info| log::warn("Unexpected error", info)));
+    #[cfg(windows)]
+    process::keep_handles();
     let mut args = std::env::args().skip(1);
     let command = args.next().unwrap_or_default();
     // 输出的读取方可能已经离开，写不出去时没有别的事可做。
@@ -99,6 +101,20 @@ mod tests {
             let input = inputs.iter().find(|input| input.get("key").as_str() == Some(key)).unwrap();
             assert_eq!(input.get("remember").as_bool(), Some(false), "{key}");
         }
+    }
+
+    /// 按钮与菜单的条件和命令不同的话，有的项目只能从命令面板使用。
+    #[test]
+    fn shows_buttons_with_commands() {
+        let plugin = crate::json::parse(include_str!("../../plugins/android/plugin.json")).unwrap();
+        let contributes = plugin.get("contributes");
+        let files = |key: &str| {
+            let items = contributes.get(key).items().iter();
+            let conditions = items.map(|item| item.get("when").get("projectFiles").strings().collect::<Vec<_>>());
+            conditions.filter(|files| !files.is_empty()).collect::<std::collections::BTreeSet<_>>()
+        };
+        assert_eq!(files("commands").len(), 1);
+        assert!(files("buttons") == files("commands") && files("menus") == files("commands"));
     }
 
     #[test]

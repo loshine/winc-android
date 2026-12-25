@@ -10,21 +10,21 @@ The plugin is being built one feature at a time. For now it runs apps, and provi
 
 Click the project name and choose **Android: Add Run Configuration** in the **Android** submenu once, then choose a variant. It is added to `.winc/run.json` in the project. Then choose it in the run menu of Winc's terminal panel and click the run button, or press `⌃R` (`Shift+F10` on Windows and Linux). Add more variants to switch between them in the menu. The app is built with the project's own Gradle, installed and started.
 
-The configuration contains the location of the plugin and the plugin settings on this computer, so do not commit it. Add it again after changing the settings or if the plugin was moved. Everything else in the file is kept. Winc's stop button ends the build or closes Logcat, but does not stop the app on the device.
+The configuration contains the location of the plugin and the plugin settings on this computer, so do not commit it. Add it again after changing the settings or if the plugin was moved. Everything else in the file is kept. Once this file exists, Winc no longer lists the commands it detects by itself, so npm scripts and the Gradle and Flutter commands are added when the file is created. Add commands for other languages yourself. Winc's stop button ends the build or closes Logcat, but does not stop the app on the device.
 
 The other fields are optional:
 
 - **Activity or Link to Launch**: the class name of an activity as in the manifest, such as `.DetailActivity`, or a link, such as `app://detail/1`. By default the main activity is launched. An activity must be exported (`android:exported="true"`).
 - **Launch Flags**: added to `am start`, such as `--es id '1 2'` to pass a string to the activity.
-- **Install Flags**: added to `adb install`, such as `-g` to grant all permissions.
+- **Install Flags**: added to `adb install`, such as `-g` to grant all permissions. With `--user 10` the app is installed for that user, such as a work profile, and is also started, stopped, cleared and uninstalled there.
 
 The configuration is named after the variant and what is launched, and replaces one with the same name. To keep both, for example with different flags, change the `name` in `.winc/run.json` first. You can also edit the fields there, written as `--launch=…`, `--launch-flags=…` and `--install-flags=…`.
 
 **Android: Run App** in the command palette runs the app without a configuration.
 
-Click **Select Device** in the toolbar to choose where the app runs. An emulator that is not running is started when you run the app. With **Auto**, it runs on the only connected device, or on the only emulator if none is connected. The dialog always opens with **Auto**, not with the device chosen before.
+Click **Select Device** in the toolbar to choose where the app runs. An emulator that is not running is started when you run the app. With **Auto**, it runs on the only connected device, or on the only emulator if none is connected. If a phone is plugged in but does not allow USB debugging yet, you are told so. A phone connected by both USB and Wi-Fi is used over USB. The dialog always opens with **Auto**, not with the device chosen before.
 
-Choose **All connected devices** to run on every connected device and running emulator at the same time. The app is built once. If it cannot be started on one device, it is still started on the others, and the failures are listed at the end. Logcat shows one device at a time; switch in its device menu.
+Choose **All connected devices** to run on every connected device and running emulator at the same time. The app is built once. Devices that do not allow USB debugging yet or are still starting are skipped, and the reason is shown. If it cannot be started on one device, it is still started on the others, and the failures are listed at the end. Logcat shows one device at a time; switch in its device menu.
 
 Run **Android: Select Variant**, also in the project menu (click the project name), to choose the module and variant for **Android: Run App**, building and configurations added with **Auto**. With **Auto**, the default variant of the first app module is used, preferably `:app`.
 
@@ -99,14 +99,14 @@ Files go to your desktop unless you choose another folder. If you select **Remem
 
 ## Requirements
 
-On first use and after updates, the plugin downloads its program for your system (about 1.5 MB) from its [GitHub releases](https://github.com/loshine/winc-android/releases) and checks it against the checksums included in the plugin. If the download fails, the terminal or a notification shows which file to download yourself and where to put it.
+On first use and after updates, the plugin downloads its program for your system (about 1.5 MB) from its [GitHub releases](https://github.com/loshine/winc-android/releases) and checks it against the checksums included in the plugin. If the download fails, the terminal or a notification shows which file to download yourself and where to put it. If you open a dialog first, the download runs in the background and the list says so. Open Logcat to see why it failed.
 
 It runs on macOS (Apple silicon and Intel), Linux (x86_64 and ARM64) and Windows (x86_64). It needs **adb** (Android SDK Platform-Tools), looked up in the SDK path setting, `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `local.properties`, the default SDK folders, and `PATH`. Starting emulators also needs the Android Emulator, looked up in the same places.
 
 ## Settings
 
 * **Android SDK Path**: set this if `adb` is not found.
-* **Application ID**: packages matched by `package:mine`, separated by commas. When empty they are the ones reported by Gradle, see below. Until the project has been synced, they are guessed from build outputs and `build.gradle(.kts)`.
+* **Application ID**: packages matched by `package:mine`, separated by commas. When empty they are the ones reported by Gradle, see below. Until the project has been synced, they are guessed from build outputs and `build.gradle(.kts)`. Instrumented tests that have been built are included.
 * **Screenshot file name**, **Recording file name**: can include the date, time and project name, in the same format as Android Studio.
 
 The buffer size, ignored tags and apps, and other Logcat settings are in ⚙ in the Logcat toolbar.

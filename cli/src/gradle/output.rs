@@ -13,6 +13,8 @@ use crate::util::{regex, spawn};
 /// 进程结束后，这么久没有新的输出就不再等待。
 const IDLE: Duration = Duration::from_millis(100);
 
+pub use platform::prepare;
+
 /// 返回退出状态与输出的文字，其中没有颜色等控制序列。
 pub fn run(mut command: Command) -> io::Result<(ExitStatus, String)> {
     let (mut reader, writer) = platform::open()?;

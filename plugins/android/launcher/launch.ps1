@@ -5,7 +5,50 @@
 $ErrorActionPreference = 'Stop'
 # 显示进度会使 Windows PowerShell 5.1 的下载慢很多。
 $ProgressPreference = 'SilentlyContinue'
-$checksums, $rest = $args
+# -File 会把 --launch=app://a 这样的参数从冒号处拆开，因此从原始的命令行读取脚本之后的参数。
+$raw = [Environment]::GetCommandLineArgs()
+$start = [Array]::IndexOf($raw, '-File') + 1
+$all = if ($start -gt 0 -and $raw.Length -gt $start + 1) { $raw[($start + 1)..($raw.Length - 1)] } else { $args }
+$checksums, $rest = $all
+# 内部使用的 --install 表示只下载，由列表命令在后台启动。
+$command = @($rest)[0]
+# Winc 的对话框从这些命令的输出读取列表。它最多等待约 10 秒，不显示错误信息，因此说明也作为一行列出。
+$isList = $command -in 'devices', 'variants'
+
+function Write-Note([string] $text) {
+    # 控制台的编码不一定是 UTF-8。
+    $bytes = [Text.Encoding]::UTF8.GetBytes(":`t$([char] 0x26A0) $text`n")
+    $stdout = [Console]::OpenStandardOutput()
+    $stdout.Write($bytes, 0, $bytes.Length)
+    $stdout.Flush()
+}
+
+# 后台下载不随本进程结束。很快完成时返回 $true，否则告诉用户。
+function Install-InBackground([string] $folder, [string] $program) {
+    [void] (New-Item -ItemType Directory -Force -Path $folder)
+    $installing = Join-Path $folder 'installing'
+    $failed = Join-Path $folder 'failed'
+    $id = if (Test-Path -LiteralPath $installing) { Get-Content -LiteralPath $installing -TotalCount 1 }
+    if (-not $id -or -not (Get-Process -Id $id -ErrorAction SilentlyContinue)) {
+        Remove-Item -LiteralPath $failed -Force -ErrorAction SilentlyContinue
+        $arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" `"$checksums`" --install"
+        $process = Start-Process powershell -WindowStyle Hidden -PassThru -ArgumentList $arguments
+        Set-Content -LiteralPath $installing -Value $process.Id
+    }
+    for ($waited = 0; -not (Test-Path -LiteralPath $program); $waited++) {
+        if (Test-Path -LiteralPath $failed) {
+            Write-Note 'The Android plugin could not be downloaded. Open Logcat to see why.'
+            return $false
+        }
+        if ($waited -ge 6) {
+            Write-Note 'Downloading the Android plugin. Open this again in a minute.'
+            return $false
+        }
+        Start-Sleep -Seconds 1
+    }
+    Remove-Item -LiteralPath $installing -Force -ErrorAction SilentlyContinue
+    return $true
+}
 
 function Install-Program([string] $folder, [string] $program, [string] $archive, [string] $expected) {
     $version = $archive -replace '^winc-android-' -replace '-windows-.*$'
@@ -45,6 +88,10 @@ function Install-Program([string] $folder, [string] $program, [string] $archive,
         # 删除旧版本，正在运行的无法删除，留到下次更新。0.2 及更早的版本名为 logcat。
         Get-ChildItem -LiteralPath $folder | Where-Object { $_.Name -match '^(winc-android|logcat)-' -and $_.FullName -ne $program } |
             Remove-Item -Force -ErrorAction SilentlyContinue
+        # 被强行结束的下载来不及清理。
+        Get-ChildItem -LiteralPath $folder -Filter 'download.*' | Where-Object { $_.LastWriteTime -lt (Get-Date).AddHours(-1) } |
+            Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath (Join-Path $folder 'failed'), (Join-Path $folder 'installing')
     } finally {
         Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
     }
@@ -59,11 +106,24 @@ try {
         $base = if ($env:WINC_ANDROID_HOME) { $env:WINC_ANDROID_HOME } else { Join-Path $env:APPDATA 'winc-android' }
         $folder = Join-Path $base 'bin'
         $program = Join-Path $folder ($archive -replace '\.gz$')
-        if (-not (Test-Path -LiteralPath $program)) { Install-Program $folder $program $archive $expected }
+        if (-not (Test-Path -LiteralPath $program)) {
+            if ($isList) {
+                if (-not (Install-InBackground $folder $program)) { exit 0 }
+            } else {
+                Install-Program $folder $program $archive $expected
+            }
+        }
     }
 } catch {
+    if ($isList) {
+        Write-Note (($_.Exception.Message -split "`n")[0])
+        exit 0
+    }
     [Console]::Error.WriteLine($_.Exception.Message)
+    # 告诉等待后台下载的进程。
+    if ($command -eq '--install') { Set-Content -LiteralPath (Join-Path $folder 'failed') -Value $_.Exception.Message }
     exit 1
 }
+if ($command -eq '--install') { exit 0 }
 & $program @rest
 exit $LASTEXITCODE

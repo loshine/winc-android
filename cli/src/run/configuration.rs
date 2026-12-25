@@ -12,6 +12,7 @@ use crate::gradle;
 use crate::json::{self, Value};
 use crate::util::write_atomically;
 
+use super::detected;
 use super::launch::is_link;
 
 const FILE: &str = ".winc/run.json";
@@ -34,10 +35,12 @@ pub fn add(context: &Context) -> Result<String, String> {
         ("args", arguments(context, variant).iter().collect()),
     ]);
     let file = context.root.join(FILE);
+    // 可能是指向别处的符号链接，修改真正的文件。
+    let file = file.canonicalize().unwrap_or(file);
     let failed = |e: String| format!("{FILE} was not changed - {e}");
     let text = match fs::read_to_string(&file) {
         Ok(text) => text,
-        Err(e) if e.kind() == ErrorKind::NotFound => String::from("{}\n"),
+        Err(e) if e.kind() == ErrorKind::NotFound => new_file(&context.root).map_err(failed)?,
         Err(e) => return Err(failed(e.to_string())),
     };
     let (text, replaced) = put(&text, &name, &entry).map_err(failed)?;
@@ -46,9 +49,17 @@ pub fn add(context: &Context) -> Result<String, String> {
     Ok(format!("{done} {FILE}. Choose it in the run menu of the terminal panel."))
 }
 
-/// 使启动不同内容的配置名称不同，不互相替换。
+/// 该文件不存在时的内容，见 [`detected`]。
+fn new_file(root: &Path) -> Result<String, String> {
+    detected::commands(root).iter().try_fold(String::from("{}\n"), |text, (name, command)| {
+        let entry = Value::object([("name", name.into()), ("command", command.into()), ("args", Value::Array(Vec::new()))]);
+        put(&text, name, &entry).map(|(text, _)| text)
+    })
+}
+
+/// 使启动不同内容的配置名称不同，不互相替换。不同的包中可能有同名的界面，因此保留完整的写法。
 fn suffix(launch: &str) -> String {
-    let name = if is_link(launch) { launch } else { launch.rsplit(['.', '/']).next().unwrap_or_default() };
+    let name = if is_link(launch) { launch } else { launch.trim_start_matches('.') };
     if name.is_empty() { String::new() } else { format!(" - {name}") }
 }
 
@@ -220,7 +231,7 @@ mod tests {
     fn names_what_is_launched() {
         assert_eq!(
             ["", ".ui.Main", "com.a/.Main", "Main", "app://a.b/c"].map(suffix),
-            ["", " - Main", " - Main", " - Main", " - app://a.b/c"]
+            ["", " - ui.Main", " - com.a/.Main", " - Main", " - app://a.b/c"]
         );
     }
 

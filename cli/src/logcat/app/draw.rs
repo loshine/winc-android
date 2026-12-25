@@ -388,7 +388,15 @@ impl App {
     fn draw_notification(&mut self, theme: &Theme, notification: &Notification) {
         // 左右各留一列，边框与内边距占四列。
         let room = self.screen.width - 2;
-        let lines = width::wrap(&notification.text, room - 4);
+        let mut lines = width::wrap(&notification.text, room - 4);
+        // 放不下时省略后面的，下方留一行，边框占两行。
+        let most = (self.screen.height - 3 - i32::from(!notification.links.is_empty())).max(0) as usize;
+        if lines.len() > most {
+            lines.truncate(most);
+            if let Some(last) = lines.last_mut() {
+                *last = width::fit(&format!("{}…", last.trim_end_matches('…')), room - 4);
+            }
+        }
         let links: i32 = notification.links.iter().map(|(label, _)| width::of(label) + 3).sum();
         let longest = lines.iter().map(|line| width::of(line)).max().unwrap_or(0);
         let width = room.min(links.max(longest) + 6);

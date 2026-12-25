@@ -27,7 +27,13 @@ impl Environment {
 
     /// 未设置或为空时返回 `None`。
     pub fn get(&self, name: &str) -> Option<&OsStr> {
-        self.0.get(OsStr::new(name)).map(OsString::as_os_str).filter(|value| !value.is_empty())
+        let found = if cfg!(windows) {
+            // 变量名不分大小写，`PATH` 通常写作 `Path`。
+            self.0.iter().find(|(key, _)| key.eq_ignore_ascii_case(name)).map(|(_, value)| value)
+        } else {
+            self.0.get(OsStr::new(name))
+        };
+        found.map(OsString::as_os_str).filter(|value| !value.is_empty())
     }
 
     pub fn path_folders(&self) -> Vec<PathBuf> {

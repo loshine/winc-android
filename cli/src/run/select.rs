@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use crate::context::Context;
 use crate::device::{AVD_PREFIX, Device, avd_title};
+use crate::device_list;
 use crate::gradle;
 
 use super::saved::Saved;
@@ -13,7 +14,7 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 
 /// 子命令 `select-device`。选项 `--device` 见 [`Device::id`]，也可以是 [`ALL`]，为空时自动决定。
 pub fn device(context: &Context) -> Result<String, String> {
-    let id = context.option("--device");
+    let id = device_list::chosen(context, "--device");
     Saved::update(&gradle::find(context)?, |saved| id.clone_into(&mut saved.device)).map_err(not_saved)?;
     let name = if let Some(avd) = id.strip_prefix(AVD_PREFIX) {
         avd_title(avd)

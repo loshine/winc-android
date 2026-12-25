@@ -8,10 +8,12 @@ use crate::util::{file_name, regex};
 
 use super::apk::Apk;
 use super::say;
-use super::target::ReadyDevice;
+use super::target::{NOUGAT, ReadyDevice};
 
 /// 通过无线网络安装较大的应用可能需要几分钟。
 const INSTALL_TIMEOUT: Duration = Duration::from_secs(600);
+/// 从这个版本起应用在运行时申请权限。
+const MARSHMALLOW: i32 = 23;
 
 /// 安装应用，保留已有的数据。需要先卸载已安装的应用时返回原因，见 [`replace`]。`flags` 是追加给 `adb install` 的参数，以空格分隔。
 pub fn install(adb: &Adb, device: &ReadyDevice, apk: &Apk, flags: &str) -> Result<Option<String>, String> {
@@ -36,14 +38,28 @@ fn adb_install(adb: &Adb, device: &ReadyDevice, apk: &Apk, flags: &str) -> Resul
     let file = apk.file.to_string_lossy();
     // 允许只供测试的应用，它们不能通过其他方式安装。
     let mut args = vec!["-s", &device.serial, "install", "-r", "-t"];
-    if !flags.split_whitespace().any(|flag| flag == "--user") {
-        args.extend(device.user_args());
+    let user = device.user.map(|user| user.to_string());
+    if let Some(user) = user.as_ref().filter(|_| !flags.split_whitespace().any(|flag| flag == "--user")) {
+        args.extend(["--user", user]);
     }
-    args.extend(flags.split_whitespace());
+    // 更旧的系统在安装时就授予全部权限，没有这个参数。
+    args.extend(flags.split_whitespace().filter(|flag| *flag != "-g" || device.sdk >= MARSHMALLOW));
     args.push(&file);
     let output = adb.run(INSTALL_TIMEOUT, &args).map_err(|e| e.to_string())?;
-    // 旧版本的 adb 失败时退出码也为 0。
-    if output.contains("Failure [") { Err(output) } else { Ok(()) }
+    if is_installed(&output, device.sdk) { Ok(()) } else { Err(output) }
+}
+
+/// 由 `adb install` 的输出判断是否成功。旧版本的 adb 失败时退出码也为 0。
+/// Android 7.0 之前的系统从不返回退出码，因此还要求明确写出成功；较新的系统增量安装时不一定写出。
+fn is_installed(output: &str, sdk: i32) -> bool {
+    !output.contains("Failure [") && (sdk >= NOUGAT || output.lines().any(|line| line.trim() == "Success"))
+}
+
+/// 用户在安装参数中指定的用户，没有指定，或不是一个具体的用户时为空。
+pub fn user(flags: &str) -> Option<u32> {
+    let mut flags = flags.split_whitespace();
+    flags.find(|flag| *flag == "--user")?;
+    flags.next()?.parse().ok()
 }
 
 /// 安装失败的原因。
@@ -85,7 +101,7 @@ impl<'a> Failure<'a> {
             "INSTALL_FAILED_INSUFFICIENT_STORAGE" => "The device does not have enough storage.",
             // 参数有误时，系统输出异常与调用栈。
             "" => {
-                let exception = regex!(r"(?m)^\s*(?:java|android)\.[\w.$]+: (.+?)\s*$").captures(self.message);
+                let exception = regex!(r"(?m)^\s*(?:(?:java|android)\.[\w.$]+|Error): (.+?)\s*$").captures(self.message);
                 return exception.map_or(self.message, |found| found.get(1).map_or("", |group| group.as_str())).to_owned();
             }
             code if self.message.is_empty() => return code.to_owned(),
@@ -125,5 +141,21 @@ mod tests {
         let output = "adb: failed to install a.apk: \nException occurred while executing:\njava.lang.IllegalArgumentException: Unknown option --x\r\n\tat a.b(C.java:1)\n";
         assert_eq!(Failure::of(output).explain(), "Unknown option --x");
         assert_eq!(Failure::of("adb: device offline\n").explain(), "adb: device offline");
+        assert_eq!(Failure::of("\tpkg: /data/local/tmp/a.apk\nError: Unknown option: --x\n").explain(), "Unknown option: --x");
+    }
+
+    #[test]
+    fn recognizes_success() {
+        let old = "[100%] /data/local/tmp/a.apk\n\tpkg: /data/local/tmp/a.apk\n";
+        assert!(is_installed(&format!("{old}Success\r\n"), 22));
+        // 失败时没有写明，或者设备中途断开。
+        assert!(!is_installed(&format!("{old}Error: Unknown option: -x\n"), 22) && !is_installed(old, 22));
+        assert!(!is_installed("Failure [X]", 22) && !is_installed("Failure [X]", 36));
+        assert!(is_installed("Performing Incremental Install\nInstall command complete in 5 ms\n", 36));
+    }
+
+    #[test]
+    fn reads_user() {
+        assert_eq!(["-g --user 10", "-g", "--user current", "--user"].map(user), [Some(10), None, None, None]);
     }
 }

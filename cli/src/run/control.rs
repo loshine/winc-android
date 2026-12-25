@@ -1,7 +1,7 @@
 //! 控制最近一次运行的应用：停止、重新启动、卸载与清除数据。
 //!
 //! 只针对从 Winc 运行过的应用与它所在的设备，不推测，以免误删其他应用的数据。
-//! 同样只针对安装时的当前用户，工作资料等其他用户中的同一个应用不受影响。
+//! 同样只针对安装到的用户，工作资料等其他用户中的同一个应用不受影响。
 
 use crate::adb::{self, Adb};
 use crate::context::Context;
@@ -85,7 +85,7 @@ impl std::fmt::Display for App<'_> {
 
 impl<'a> App<'a> {
     fn find(adb: &'a Adb, app: Launched) -> Result<Self, String> {
-        let app = Self { adb, device: target::connected(adb, &app.device)?, id: app.application_id };
+        let app = Self { adb, device: target::connected(adb, &app.device, app.user)?, id: app.application_id };
         // 没有安装时，较新的系统以失败的退出码结束，较旧的没有输出。
         match app.device.shell(adb, &format!("pm path{} {}", app.device.shell_user(), app.id)) {
             Ok(text) if text.contains("package:") => Ok(app),

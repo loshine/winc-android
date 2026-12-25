@@ -138,6 +138,8 @@ impl Table {
             (Some(_), Some(old)) if old.resolved && (self.alive.contains(&pid) || *old.process_name == *name) => {}
             (Some(proc), Some(old)) if !old.resolved => {
                 proc.rename(Names::of_process(name, true));
+                // `ps` 可能已经以临时的名称见过它，查到真正的名称时才算启动。
+                self.alive.remove(&pid);
                 self.renamed = true;
                 self.wanted = true;
             }
@@ -205,16 +207,21 @@ fn update(table: &mut Table, names: &BTreeMap<i32, String>) -> Vec<Change> {
     let mut started = Vec::new();
     let mut ended = Vec::new();
     for (&pid, name) in names {
-        let is_new = table.alive.insert(pid);
+        let is_temporary = TEMPORARY.contains(&name.as_str());
         let known = table.processes.get(&pid).cloned();
         let old = known.as_ref().map(|proc| proc.names());
+        // 名称已由日志得知，只是进程还没有改名，下次再看。
+        if is_temporary && old.as_ref().is_some_and(|old| old.resolved) {
+            continue;
+        }
+        let is_new = table.alive.insert(pid);
         if let Some(old) = old.as_ref().filter(|old| *old.process_name == **name) {
             if is_new && old.resolved {
                 started.push(Change::Started { pid, application_id: old.application_id.clone() });
             }
             continue;
         }
-        let new = Names::of_process(name, !TEMPORARY.contains(&name.as_str()));
+        let new = Names::of_process(name, !is_temporary);
         if new.resolved {
             started.push(Change::Started { pid, application_id: new.application_id.clone() });
         }
@@ -224,7 +231,8 @@ fn update(table: &mut Table, names: &BTreeMap<i32, String>) -> Vec<Change> {
                 renamed = true;
             }
             (_, old) => {
-                if let Some(old) = old {
+                // 不在运行的已经通知过了。
+                if let Some(old) = old.filter(|_| !is_new) {
                     ended.push(Change::Ended { pid, application_id: old.application_id });
                 }
                 table.processes.insert(pid, Proc::new(pid, new));
@@ -273,5 +281,37 @@ mod tests {
         table.alive.insert(1);
         table.name(1, "com.c");
         assert_eq!(&*table.processes[&1].names().application_id, "com.b");
+    }
+
+    #[test]
+    fn waits_for_names() {
+        let poll = |table: &mut Table, name: &str| -> Vec<String> {
+            let names = Some((1, name.to_owned())).filter(|(_, name)| !name.is_empty()).into_iter().collect();
+            let describe = |change| match change {
+                Change::Renamed => None,
+                Change::Started { application_id, .. } => Some(format!("+{application_id}")),
+                Change::Ended { application_id, .. } => Some(format!("-{application_id}")),
+            };
+            update(table, &names).into_iter().filter_map(describe).collect()
+        };
+        // 从日志得知名称之前与之后，`ps` 都可能只看到临时的名称。
+        for polled_before in [false, true] {
+            let mut table = Table::default();
+            table.processes.insert(1, Proc::unknown(1));
+            if polled_before {
+                assert!(poll(&mut table, "usap64").is_empty());
+            }
+            table.name(1, "com.a");
+            let proc = table.processes[&1].clone();
+            assert!(poll(&mut table, "<pre-initialized>").is_empty());
+            assert_eq!(poll(&mut table, "com.a"), ["+com.a"]);
+            assert!(Arc::ptr_eq(&proc, &table.processes[&1]));
+            assert_eq!(poll(&mut table, ""), ["-com.a"]);
+            // 进程号由其他进程使用，之前的已经通知过。
+            assert!(poll(&mut table, "zygote64").is_empty());
+            assert_eq!(poll(&mut table, "com.b"), ["+com.b"]);
+            // 两次查询之间结束并换成了别的进程。
+            assert_eq!(poll(&mut table, "com.c"), ["-com.b", "+com.c"]);
+        }
     }
 }

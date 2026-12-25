@@ -5,6 +5,7 @@ pub mod build;
 pub mod configuration;
 pub mod control;
 mod deploy;
+mod detected;
 mod installer;
 mod launch;
 mod saved;

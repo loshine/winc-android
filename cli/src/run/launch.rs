@@ -7,6 +7,9 @@ use crate::util::{quote, regex};
 use super::say;
 use super::target::{NOUGAT, ReadyDevice};
 
+/// 主界面的类别，后一个用于电视。
+const CATEGORIES: [&str; 2] = ["LAUNCHER", "LEANBACK_LAUNCHER"];
+
 /// 启动的内容与附加的参数，默认为应用的主界面。
 #[derive(Default)]
 pub struct Launch<'a> {
@@ -25,8 +28,9 @@ impl<'a> Launch<'a> {
     /// 启动，返回启动的界面、链接或包名。没有主界面时返回 `None`。`namespace` 用来补全省略了包名的类名。
     pub fn start(&self, adb: &Adb, device: &ReadyDevice, id: &str, namespace: &str) -> Result<Option<String>, String> {
         let shell = |command: &str| device.shell(adb, command).map_err(|e| e.to_string());
+        let user = device.shell_user();
         let start = |intent: &str, started: &str| {
-            let output = shell(&format!("am start {intent} {}", self.flags)).map_err(|e| explain(&e).unwrap_or(e))?;
+            let output = shell(&format!("am start{user} {intent} {}", self.flags)).map_err(|e| explain(&e).unwrap_or(e))?;
             explain(&output).map_or_else(|| Ok(Some(started.to_owned())), Err)
         };
         if is_link(self.target) {
@@ -45,15 +49,19 @@ impl<'a> Launch<'a> {
                 say("The launch flags are ignored. On this Android version they need an activity or a link.");
             }
             // 这些版本不能查询界面，由 monkey 查找并启动。
-            return match shell(&format!("monkey -p {id} -c android.intent.category.LAUNCHER 1")) {
-                Ok(_) => Ok(Some(id.to_owned())),
-                Err(e) if e.contains("No activities found") => Ok(None),
-                Err(e) => Err(e),
-            };
+            for category in CATEGORIES {
+                // 找不到界面时，这些系统的退出码也为 0。
+                match shell(&format!("monkey -p {id} -c android.intent.category.{category} 1")) {
+                    Ok(output) | Err(output) if output.contains("No activities found") => {}
+                    Ok(_) => return Ok(Some(id.to_owned())),
+                    Err(e) => return Err(e),
+                }
+            }
+            return Ok(None);
         }
-        for category in ["LAUNCHER", "LEANBACK_LAUNCHER"] {
+        for category in CATEGORIES {
             let intent = format!("-a android.intent.action.MAIN -c android.intent.category.{category}");
-            let list = shell(&format!("cmd package query-activities --user current --brief {intent} -p {id}"))?;
+            let list = shell(&format!("cmd package query-activities{user} --brief {intent} -p {id}"))?;
             if let Some(activity) = first_activity(&list, id) {
                 return start(&format!("{intent} -n {}", quote(activity)), activity);
             }
