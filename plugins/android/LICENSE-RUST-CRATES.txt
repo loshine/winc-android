@@ -1,4 +1,4 @@
-The Logcat programs in this plugin include the Rust crates below.
+The programs in this plugin include the Rust crates below.
 
 ================================================================================
 

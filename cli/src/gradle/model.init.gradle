@@ -1,0 +1,71 @@
+// 由 winc-android 附加到构建中，不改动项目。结果写入系统属性 winc.android.model 指定的目录：
+// - 任务 wincAndroidModel：每个应用模块的变体
+// - 任务 wincAndroidApk-变体：构建这个变体，写入它的 namespace 与 APK 所在的目录，各占一行
+// - 每个 Android 模块的目录与构建目录，各占一行，用来从错误中找出源文件。在配置时写入，因此构建失败时也有；
+//   使用配置缓存时不再写入，沿用已有的文件
+// 需要 AGP 7.0 或更高版本。任务兼容配置缓存，因此闭包只能引用局部变量。
+
+def configure = { project ->
+    def name = 'wincAndroidModel'
+    // 没有应用模块时也能执行这个任务。
+    if (project.path == ':') project.tasks.register(name)
+    def path = project.path
+    // 文件名中不能有冒号，也不能让不同的模块同名。
+    def file = path.replace('%', '%25').replace(':', '%3A')
+    project.plugins.withId('com.android.base') {
+        project.afterEvaluate {
+            def folders = project.projectDir.path + '\n' + project.layout.buildDirectory.get().asFile.path
+            new File(System.getProperty('winc.android.model'), file + '.folders.txt').setText(folders, 'UTF-8')
+        }
+    }
+    project.plugins.withId('com.android.application') {
+        def android = project.extensions.getByName('android')
+        def components = project.extensions.findByName('androidComponents')
+        if (components == null) throw new GradleException('The Winc Android plugin needs Android Gradle plugin 7.0 or later.')
+        def variants = []
+        def defaults = [types: [], flavors: []]
+        components.finalizeDsl {
+            defaults.types.addAll(android.buildTypes.findAll { it.default }*.name)
+            defaults.flavors.addAll(android.productFlavors.findAll { it.default }*.name)
+        }
+        components.onVariants(components.selector().all()) { variant ->
+            variants << [
+                name: variant.name,
+                buildType: variant.buildType,
+                flavors: variant.productFlavors.collect { it.second },
+                applicationId: variant.applicationId,
+            ]
+            // 初始化脚本不能直接引用 AGP 的类。
+            def type = variant.class.classLoader.loadClass('com.android.build.api.artifact.SingleArtifact$APK')
+            def apk = variant.artifacts.get(type.getField('INSTANCE').get(null))
+            // 没有这个属性的版本留空，类名按应用的包名补全。
+            def namespace = variant.hasProperty('namespace') ? variant.namespace : project.provider { '' }
+            def result = file + '-' + variant.name + '.apk.txt'
+            project.tasks.register('wincAndroidApk-' + variant.name) {
+                inputs.files(apk)
+                doLast {
+                    new File(System.getProperty('winc.android.model'), result).setText(namespace.get() + '\n' + apk.get().asFile.path, 'UTF-8')
+                }
+            }
+        }
+        def task = path == ':' ? project.tasks.named(name) : project.tasks.register(name)
+        task.configure {
+            doLast {
+                def model = [
+                    module: path,
+                    defaultBuildTypes: defaults.types,
+                    defaultFlavors: defaults.flavors,
+                    variants: variants.collect { it + [applicationId: it.applicationId.get()] },
+                ]
+                new File(System.getProperty('winc.android.model'), file + '.json').setText(groovy.json.JsonOutput.toJson(model), 'UTF-8')
+            }
+        }
+    }
+}
+
+// 隔离项目模式只允许前一种写法，它从 Gradle 8.8 起才有。
+if (gradle.metaClass.respondsTo(gradle, 'getLifecycle')) {
+    gradle.lifecycle.beforeProject(configure)
+} else {
+    gradle.allprojects(configure)
+}
