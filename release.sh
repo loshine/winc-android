@@ -14,21 +14,21 @@ if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
     exit 1
 fi
 
-sh logcat/test.sh
-sh logcat/build.sh
+sh cli/test.sh
+sh cli/build.sh
 
 rm -rf dist
 mkdir dist
 for target in macos-aarch64 macos-x86_64 linux-aarch64 linux-x86_64 windows-x86_64.exe; do
-    gzip -9nc "$plugin/logcat/bin/logcat-$target" >"dist/logcat-$version-$target.gz"
+    gzip -9nc "$plugin/launcher/bin/winc-android-$target" >"dist/winc-android-$version-$target.gz"
 done
-(cd dist && shasum -a 256 ./*.gz | sed 's# \./# #') >"$plugin/logcat/checksums.txt"
+(cd dist && shasum -a 256 ./*.gz | sed 's# \./# #') >"$plugin/launcher/checksums.txt"
 cp "$plugin"/LICENSE* dist
 winc plugin check "$plugin"
 
 cat <<EOF
 
-已生成 dist 与 $plugin/logcat/checksums.txt。确认后提交并发布：
+已生成 dist 与 $plugin/launcher/checksums.txt。确认后提交并发布：
 
 git commit -am "chore: release $version"
 git tag v$version

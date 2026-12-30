@@ -20,7 +20,7 @@ Reused: the default console folding patterns, icons, and user interface text.
 
 ## Rust Crates
 
-The Logcat programs include third-party Rust crates, see [LICENSE-RUST-CRATES.txt](LICENSE-RUST-CRATES.txt), and the Rust standard library, Copyright (c) The Rust Project Contributors, licensed under MIT or Apache License 2.0. The Linux programs also include [musl](https://musl.libc.org) (MIT), and the Windows program the [mingw-w64](https://www.mingw-w64.org) runtime (Zope Public License 2.1 and others).
+The programs in this plugin include third-party Rust crates, see [LICENSE-RUST-CRATES.txt](LICENSE-RUST-CRATES.txt), and the Rust standard library, Copyright (c) The Rust Project Contributors, licensed under MIT or Apache License 2.0. The Linux programs also include [musl](https://musl.libc.org) (MIT), and the Windows program the [mingw-w64](https://www.mingw-w64.org) runtime (Zope Public License 2.1 and others).
 
 ---
 

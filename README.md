@@ -18,20 +18,25 @@ plugins/
     ├── LICENSE*
     ├── icons/
     ├── locales/
-    └── logcat/          # Launch scripts, checksums and bin/, the local builds (not in Git)
-logcat/                  # Rust source of Logcat, build script and tests
+    └── launcher/        # Launch scripts, checksums and bin/, the local builds (not in Git)
+cli/                     # Rust source of the program behind every feature, build script and tests
+└── src/
+    ├── *.rs             # Subcommands and what they share: adb, devices, project detection
+    ├── ui/              # Terminal interface: screen, theme, menus, dialogs
+    ├── logcat/
+    └── capture/         # Screenshots and screen recording
 release.sh               # Prepares the files of a GitHub release
 ```
 
 ## Local Development & Verification
 
-Logcat is written in Rust. Build it on macOS before loading the plugin from this folder, and again after changing `logcat/src`. The launch scripts use the local build when there is one:
+All features are subcommands of one Rust program, `winc-android`. Build it on macOS before loading the plugin from this folder, and again after changing `cli/src`. The launch scripts use the local build when there is one:
 
 ```sh
-sh logcat/build.sh
+sh cli/build.sh
 ```
 
-This needs Rust 1.92 or later from [rustup](https://rustup.rs) with the targets below, and `mingw-w64` for Windows. To build for one platform only, name it: `sh logcat/build.sh macos`.
+This needs Rust 1.92 or later from [rustup](https://rustup.rs) with the targets below, and `mingw-w64` for Windows. To build for one platform only, name it: `sh cli/build.sh macos`.
 
 ```sh
 rustup target add aarch64-apple-darwin x86_64-apple-darwin x86_64-unknown-linux-musl aarch64-unknown-linux-musl x86_64-pc-windows-gnu
@@ -40,13 +45,13 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin x86_64-unknown-linux-
 Run the checks and tests:
 
 ```sh
-sh logcat/test.sh
+sh cli/test.sh
 ```
 
 After changing the dependencies, update their licenses:
 
 ```sh
-python3 logcat/licenses.py
+python3 cli/licenses.py
 ```
 
 Validate the plugin with the Winc CLI:
@@ -65,7 +70,7 @@ Or load `plugins/android` directly in Winc via **Settings › Plugins › Add Pl
 
 ## Release
 
-The plugin itself contains no programs. When Logcat is opened for the first time or after an update, [logcat.sh](plugins/android/logcat/logcat.sh) or [logcat.ps1](plugins/android/logcat/logcat.ps1) downloads the program for the current system from the GitHub release of this repository and checks it against [checksums.txt](plugins/android/logcat/checksums.txt).
+The plugin itself contains no programs. When a feature is used for the first time or after an update, [launch.sh](plugins/android/launcher/launch.sh) or [launch.ps1](plugins/android/launcher/launch.ps1) downloads the program for the current system from the GitHub release of this repository and checks it against [checksums.txt](plugins/android/launcher/checksums.txt).
 
 After raising the version in `plugin.json`, updating the changelog and committing, run:
 
@@ -73,7 +78,7 @@ After raising the version in `plugin.json`, updating the changelog and committin
 sh release.sh
 ```
 
-This tests and builds Logcat, writes the files to upload to `dist/` and updates `checksums.txt`, then prints the commands to commit, tag and publish them. Finally, set the new `version` and `commit` in [winc-registry](https://github.com/DEEIX-AI/winc-registry/blob/main/.github/CONTRIBUTING.md).
+This tests and builds the program, writes the files to upload to `dist/` and updates `checksums.txt`, then prints the commands to commit, tag and publish them. Finally, set the new `version` and `commit` in [winc-registry](https://github.com/DEEIX-AI/winc-registry/blob/main/.github/CONTRIBUTING.md).
 
 ## License
 
